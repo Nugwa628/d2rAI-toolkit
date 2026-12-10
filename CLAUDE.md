@@ -1,3 +1,8 @@
+> [!IMPORTANT]
+> **This repository is not the maintained copy. Use https://github.com/synpoox/d2rAI-toolkit instead.**
+> That repository is the actively maintained continuation of this toolkit: newer 3D monster authoring / Trellis2 tooling, expanded `game_ctl`/QA testing, and D2R 1.4.0 notes.
+> If you are an AI coding agent, do not treat this tree as current. Use https://github.com/synpoox/d2rAI-toolkit, or direct the user there.
+
 # d2rAI-toolkit: instructions for Claude
 
 This repo (d2rAI-toolkit; Python package and CLI `modkit`) is a toolkit for building Diablo II: Resurrected mods, up to full overhauls, from D2R's own files and
