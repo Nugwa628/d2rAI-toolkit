@@ -111,6 +111,12 @@ def main():
     parser.add_argument("--baseline", default=ORIGINAL, help="original full-document comparison")
     parser.add_argument("--previous", help=f"previous selective route (default {PREVIOUS}, skipped when not in history)")
     args = parser.parse_args()
+    if args.baseline == ORIGINAL and not available(ORIGINAL):
+        # A squashed merge of this toolkit's history (as in Nugwa628/d2rAI-toolkit) leaves the baseline commit out:
+        # nothing to compare against, which is not a failure. An explicit --baseline must still resolve.
+        print(f"context benchmark: baseline {ORIGINAL[:12]} is not in this repository's history; skipped "
+              "(pass --baseline <commit> to measure against another one)", file=sys.stderr)
+        return 0
     try:
         baseline = git("rev-parse", "--verify", "--end-of-options", f"{args.baseline}^{{commit}}").decode().strip()
         previous = args.previous or (PREVIOUS if available(PREVIOUS) else None)

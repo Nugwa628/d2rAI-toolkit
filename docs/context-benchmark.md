@@ -5,6 +5,9 @@ From a checkout containing the PR history, run:
     python -m pip install tiktoken==0.12.0
     python -m tools.context_benchmark
 
+Both baselines are commits of synpoox/d2rAI-toolkit. Nugwa628/d2rAI-toolkit merged that history squashed, so it
+holds neither: there the benchmark says so and exits 0. Fetch synpoox's `main` first to measure.
+
 The same task prompts and acceptance requirements are recorded in [the task manifest](context-benchmark-tasks.json). Each arm counts the prompt, the startup contract, lane prompt and toolkit and domain skills, plus these reads:
 
 | Arm | Additional reads |
