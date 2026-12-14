@@ -125,6 +125,10 @@ class SiteBase(unittest.TestCase):
         kw.setdefault("method", "objects")
         return ri.install(self.cfg, n, "stable", self.spec, log=self.log.append, **kw)
 
+    def aside(self, tag, n=2):
+        """The renamed siblings of the slot's mod folder with this tag, e.g. pre-release or release-test."""
+        return sorted(Path(self.cfg.mod_dir(n)).parent.glob(f"MyMod.{tag}-*"))
+
 
 class HelperTests(unittest.TestCase):
     def test_safe_rel(self):
@@ -225,7 +229,9 @@ class InstallTests(SiteBase):
                 self.assertEqual((mod / path).read_bytes(), data, path)
         self.assertTrue((mod / "d2rloader" / "patches").is_dir())  # an empty folder of the release
         self.assertFalse((mod / "dev-only.txt").exists())
-        self.assertEqual((Path(ri.backup_dir(self.cfg, 2)) / "MyMod" / "dev-only.txt").read_text(), "developer install")
+        [bak] = self.aside("pre-release")  # renamed in place, beside the mod folder
+        self.assertEqual((bak / "dev-only.txt").read_text(), "developer install")
+        self.assertEqual(json.loads(Path(ri.state_file(self.cfg, 2)).read_text())["backup"], str(bak))
         self.assertEqual((other / "slot3.txt").read_text(), "another slot")
         self.assertEqual((slot1 / "mine.txt").read_text(), "the user's own game")
         self.assertEqual(ch["version"], "1.0.0")
@@ -240,6 +246,7 @@ class InstallTests(SiteBase):
         toml = Path(self.cfg.loader_config_path(2)).read_text()
         self.assertIn('default_mod = "MyMod"', toml)
         self.assertIn('launch_arguments = "-txt -w"', toml)
+        self.assertIn("always_enable_rotw_legacy_graphics_keybind = true", toml)
         self.assertTrue(os.path.isdir(self.cfg.save_dir(2)))
         state = json.loads(Path(ri.state_file(self.cfg, 2)).read_text())
         self.assertEqual(state["version"], "1.0.0")
@@ -261,7 +268,9 @@ class InstallTests(SiteBase):
         self.assertEqual((mod / "dev-only.txt").read_text(), "developer install")
         self.assertFalse((mod / "d2rloader").exists())
         self.assertIn('default_mod = "Other"', Path(self.cfg.loader_config_path(2)).read_text())
-        self.assertFalse(os.path.exists(ri.backup_dir(self.cfg, 2)))
+        self.assertEqual(self.aside("pre-release"), [])
+        [rel] = self.aside("release-test")  # the release is renamed aside, not deleted
+        self.assertTrue((rel / "MyMod.mpq" / "modinfo.json").is_file())
         self.assertFalse(os.path.exists(ri.state_file(self.cfg, 2)))
         with self.assertRaises(ri.ReleaseError):
             ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)  # nothing to restore any more
@@ -271,9 +280,140 @@ class InstallTests(SiteBase):
         self.prepare_slot()
         self.install()
         self.install()
-        self.assertEqual((Path(ri.backup_dir(self.cfg, 2)) / "MyMod" / "dev-only.txt").read_text(), "developer install")
+        [bak] = self.aside("pre-release")
+        self.assertEqual((bak / "dev-only.txt").read_text(), "developer install")
+        self.assertEqual(len(self.aside("release-test")), 1)
         ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
         self.assertTrue(Path(self.cfg.mod_dir(2), "dev-only.txt").exists())
+
+    @unittest.skipUnless(os.name == "nt", "directory junctions are Windows-only")
+    def test_a_mod_folder_junction_is_renamed_never_written_through(self):  # #350
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        dev = Path(self.dir, "dev-build")
+        dev.mkdir()
+        (dev / "mine.txt").write_text("dev")
+        mod = Path(self.cfg.mod_dir(2))
+        shutil.rmtree(mod)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(mod), str(dev)], check=True, capture_output=True)
+        self.install()  # reinstall over the junction
+        self.assertFalse(os.path.isjunction(mod))
+        self.assertTrue(os.path.isjunction(self.aside("release-test")[0]))
+        self.assertTrue((mod / "MyMod.mpq" / "modinfo.json").is_file())
+        self.assertEqual(sorted(p.name for p in dev.iterdir()), ["mine.txt"])
+        shutil.rmtree(mod)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(mod), str(dev)], check=True, capture_output=True)
+        ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)  # restore over the junction
+        self.assertEqual((mod / "dev-only.txt").read_text(), "developer install")
+        self.assertEqual(sorted(p.name for p in dev.iterdir()), ["mine.txt"])
+
+    @unittest.skipUnless(os.name == "nt", "directory junctions are Windows-only")
+    def test_a_nested_junction_and_its_shared_files_survive_backup_and_restore(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        shared = Path(self.dir, "shared-cache")
+        shared.mkdir()
+        (shared / "cache.bin").write_text("shared")
+        link = Path(self.cfg.mod_dir(2), "cache")
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(shared)], check=True, capture_output=True)
+        self.install()
+        [bak] = self.aside("pre-release")
+        self.assertTrue(os.path.isjunction(bak / "cache"))
+        self.assertEqual(os.path.realpath(bak / "cache"), os.path.realpath(shared))
+        ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
+        self.assertTrue(os.path.isjunction(link))
+        self.assertEqual(os.path.realpath(link), os.path.realpath(shared))
+        self.assertEqual((link / "cache.bin").read_text(), "shared")
+        self.assertEqual(sorted(p.name for p in shared.iterdir()), ["cache.bin"])
+
+    def test_a_failed_rename_stops_and_says_what_is_where(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        [bak] = self.aside("pre-release")
+        real = os.rename
+        def fail_back(src, dst):  # renaming the release aside works, renaming the original back does not
+            if os.path.normcase(src) == os.path.normcase(str(bak)):
+                raise PermissionError("in use")
+            return real(src, dst)
+        with mock.patch.object(ri.os, "rename", fail_back):
+            with self.assertRaisesRegex(ri.ReleaseError, "the original is still at"):
+                ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
+        self.assertEqual((bak / "dev-only.txt").read_text(), "developer install")
+        self.assertTrue(os.path.exists(ri.state_file(self.cfg, 2)))
+
+    def test_legacy_state_is_refused_before_anything_moves(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        Path(ri.state_file(self.cfg, 2)).write_text('{"version": "0.9"}')
+        for act in (self.install, lambda: ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)):
+            with self.assertRaisesRegex(ri.ReleaseError, "older install"):
+                act()
+        self.assertTrue(Path(self.cfg.mod_dir(2), "MyMod.mpq", "modinfo.json").is_file())
+        self.assertEqual(self.aside("release-test"), [])
+
+    def test_a_backup_that_is_not_beside_the_mod_is_refused(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        elsewhere = Path(self.cfg.slot_dir(3), "mods", "MyMod.pre-release-x")
+        elsewhere.mkdir(parents=True)
+        Path(ri.state_file(self.cfg, 2)).write_text(json.dumps({"backup": str(elsewhere)}))
+        with self.assertRaisesRegex(ri.ReleaseError, "not beside"):
+            ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
+        self.assertTrue(elsewhere.is_dir())
+        self.assertTrue(Path(self.cfg.mod_dir(2), "MyMod.mpq", "modinfo.json").is_file())
+
+    def test_a_failed_loader_config_restore_moves_nothing(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        with mock.patch.object(ri.shutil, "copy2", side_effect=PermissionError("locked")):
+            with self.assertRaises(PermissionError):
+                ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
+        self.assertEqual(self.aside("release-test"), [])
+        ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)  # a retry finishes the job
+        self.assertEqual(Path(self.cfg.mod_dir(2), "dev-only.txt").read_text(), "developer install")
+        self.assertIn('default_mod = "Other"', Path(self.cfg.loader_config_path(2)).read_text())
+
+    def test_a_failed_cleanup_after_restore_leaves_the_slot_restored(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        real = os.remove
+        def fail_bak(p):
+            if p.endswith("loader-config.bak"):
+                raise PermissionError("locked")
+            return real(p)
+        with mock.patch.object(ri.os, "remove", fail_bak):
+            ri.restore(self.cfg, 2, owner="lane-a", log=self.log.append)
+        self.assertEqual(Path(self.cfg.mod_dir(2), "dev-only.txt").read_text(), "developer install")
+        self.assertFalse(os.path.exists(ri.state_file(self.cfg, 2)))
+        self.install()  # a fresh install backs up the original again
+        [bak] = self.aside("pre-release")
+        self.assertEqual((bak / "dev-only.txt").read_text(), "developer install")
+
+    def test_reinstall_refuses_when_the_recorded_backup_is_gone(self):
+        build_site(self.site_dir)
+        self.prepare_slot()
+        self.install()
+        [bak] = self.aside("pre-release")
+        os.rename(bak, Path(self.dir, "moved-away"))
+        with self.assertRaisesRegex(ri.ReleaseError, "is gone"):
+            self.install()
+        self.assertEqual(self.aside("release-test"), [])
+
+    def test_rename_aside_never_takes_an_existing_name(self):
+        parent = Path(self.dir, "p")
+        (parent / "M").mkdir(parents=True)
+        with mock.patch.object(ri.time, "strftime", return_value="T"):
+            (parent / "M.x-T").mkdir()
+            (parent / "M.x-T" / "keep.txt").write_text("keep")
+            dest = ri.rename_aside(str(parent / "M"), "x")
+        self.assertEqual(dest, str(parent / "M.x-T-1"))
+        self.assertEqual((parent / "M.x-T" / "keep.txt").read_text(), "keep")
 
     def test_slot_without_a_mod_folder_yet(self):
         build_site(self.site_dir)
@@ -352,7 +492,7 @@ class InstallRefusalTests(SiteBase):
         with self.assertRaisesRegex(ri.ReleaseError, "giving up"):
             self.install()
         self.assertEqual(Path(self.cfg.mod_dir(2), "dev-only.txt").read_text(), "developer install")
-        self.assertFalse(os.path.exists(ri.backup_dir(self.cfg, 2)))
+        self.assertEqual(self.aside("pre-release"), [])
         self.assertFalse(os.path.exists(ri.state_file(self.cfg, 2)))
         self.assertIn('default_mod = "Other"', Path(self.cfg.loader_config_path(2)).read_text())
 
@@ -366,13 +506,14 @@ class InstallRefusalTests(SiteBase):
             self.install()
         self.assertTrue(Path(self.cfg.mod_dir(2), "dev-only.txt").exists())
 
-    def test_leftover_backup_without_a_record_stops(self):
+    def test_a_slot_folder_that_overlaps_another_slot_is_refused(self):  # #350
+        t = Path(self.dir).as_posix()
+        self.cfg = make_cfg(self.dir, game={"slot_dirs": {"3": f"{t}/slots/slot-2"}})
         build_site(self.site_dir)
         self.prepare_slot()
-        os.makedirs(ri.backup_dir(self.cfg, 2))
-        with self.assertRaisesRegex(ri.ReleaseError, "delete it yourself"):
+        with self.assertRaises(ri.ReleaseError):
             self.install()
-        self.assertTrue(Path(self.cfg.mod_dir(2), "dev-only.txt").exists())
+        self.assertEqual(self.aside("pre-release"), [])
 
     def test_install_will_not_replace_a_folder_outside_the_slots_mods(self):
         build_site(self.site_dir)

@@ -14,18 +14,18 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import context as C  # noqa: E402
-from hdkit.fx import lang  # noqa: E402
-from hdkit.fx import render as R  # noqa: E402
-from hdkit.fx import sim as S  # noqa: E402
-from hdkit.fx import vm  # noqa: E402
-from hdkit.view import gr2  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
+from assetkit.fx import lang  # noqa: E402
+from assetkit.fx import render as R  # noqa: E402
+from assetkit.fx import sim as S  # noqa: E402
+from assetkit.fx import vm  # noqa: E402
+from assetkit.view import gr2  # noqa: E402
 
 FADE = '''#kind 5
 #fns "effect.isRunning_pCtxI"

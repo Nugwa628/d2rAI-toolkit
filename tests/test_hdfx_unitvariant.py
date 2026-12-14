@@ -1,4 +1,4 @@
-"""hdkit.view.unitvariant (lane hdfx-r3-unitmat): a unit's colour variant, the KTINT recolour of its model (D2R
+"""assetkit.view.unitvariant (lane hdfx-r3-unitmat): a unit's colour variant, the KTINT recolour of its model (D2R
 ps_models_p) and the ColorVariantIndex its effects get. No game files needed; the swarm checks run when the game's CASC
 (or a d2r extract with hd/character) is reachable, the WGSL parity check with HDFX_GPU_TESTS=1."""
 import json
@@ -8,13 +8,13 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.view import unitvariant as uv  # noqa: E402
+from assetkit.view import unitvariant as uv  # noqa: E402
 
 
 def ct(adjust=(0, 0, 0, 1), h0=(0, 0, 0, 0), h1=(0, 0, 0, 0), s0=(0, 0, 0, 0), s1=(0, 0, 0, 0), tint=(0, 0, 0, 0)):
@@ -136,7 +136,7 @@ class Choice(unittest.TestCase):
 class Layout(unittest.TestCase):
     def test_uniform_offset(self):
         """shaders.wgsl struct U puts kt at gpu.KT_AT floats and fits in gpu.UBUF_BYTES."""
-        from hdkit.view import gpu
+        from assetkit.view import gpu
         src = (Path(gpu.__file__).with_name("shaders.wgsl")).read_text(encoding="utf-8")
         body = src[src.index("struct U {"):]
         body = body[:body.index("};")]
@@ -163,7 +163,7 @@ CACHE = Path((os.environ.get("HDFX_CASC_CACHE_ROOT") or "/nonexistent"))
 
 def _casc_fs():
     """The CASC cache folder as a plain root (no CASC open, so no wait while a game runs)."""
-    from hdkit.view import vfs
+    from assetkit.view import vfs
     return vfs.Layered(vfs.parse_roots(["cache=%s" % CACHE]))
 
 
@@ -171,7 +171,7 @@ def _casc_fs():
 class Swarm(unittest.TestCase):
     def test_level0_matches_capture(self):
         """swarm1 loads entry 2 'level0': the s2 capture's cb7 of its models_p draw (eid 13030)."""
-        from hdkit.view import scene
+        from assetkit.view import scene
         u = scene.load_unit(_casc_fs(), "hd/character/enemy/swarm1.json")
         self.assertEqual(u.variant.effect_index, 2)
         np.testing.assert_allclose(u.variant.floats[[0, 1, 2, 3, 24, 25, 26, 27, 48, 49, 50, 51]],
@@ -190,7 +190,7 @@ def _adapter():
 class Gpu(unittest.TestCase):
     def test_wgsl_matches_numpy(self):
         """The albedo pass of a flat quad with a variant = unitvariant.apply on the same texel."""
-        from hdkit.view import camera, gpu, gr2, scene
+        from assetkit.view import camera, gpu, gr2, scene
         alb8, mask8 = (180, 90, 40, 255), (200, 60, 30, 255)
         tex = lambda px, srgb: scene.Texture("t", 0, [np.full((4, 4, 4), px, np.uint8)], srgb)   # noqa: E731
         cam = camera.OrthoCamera(k=10.0)

@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -29,8 +30,8 @@ def chunk(ctype: bytes, payload: bytes) -> bytes:
     return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", zlib.crc32(ctype + payload))
 
 
-def make_png(*extra: bytes) -> bytes:
-    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+def make_png(*extra: bytes, size=(1, 1)) -> bytes:
+    ihdr = struct.pack(">IIBBBBB", *size, 8, 2, 0, 0, 0)
     idat = zlib.compress(b"\x00\xff\x00\x00")
     return cp.PNG_MAGIC + chunk(b"IHDR", ihdr) + b"".join(extra) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
 
@@ -91,6 +92,18 @@ class GenericCheckTests(unittest.TestCase):
     def test_email_is_masked(self):
         _, detail, _ = cp.generic_line_hits("secretname@gmail.com")[0]
         self.assertNotIn("secretname", detail)
+
+    def test_long_letter_run_is_fast_and_still_checked(self):
+        run = b"ndZ4" * 50_000                                    # flat-colour sprite pixels (#302)
+        blob = b"\x00" + run + b"@nodot " + run + b" someone@gmail.com " + TERM.encode()
+        sc = scanner()
+        start = time.perf_counter()
+        sc.scan_bytes("a.sprite", blob)
+        self.assertLess(time.perf_counter() - start, 5)           # minutes when quadratic
+        self.assertEqual(sorted(kinds(sc)), ["email", "private-term"])
+
+    def test_email_right_after_an_exempt_one(self):
+        self.assertEqual(self.hits("a@noreply.example_b@gmail.com"), ["email"])
 
     def test_ipv4(self):
         self.assertEqual(self.hits("host 10.1.2.3 up"), ["ip-address"])
@@ -200,6 +213,23 @@ class PngTests(unittest.TestCase):
         sc.scan_bytes("a.png", make_png(chunk(b"eXIf", b"MM\x00*")))
         self.assertEqual(kinds(sc), ["png-metadata"])
 
+    def test_screenshot_size_flagged_art_size_not(self):
+        for size, want in (((1920, 1080), ["screenshot"]), ((600, 360), ["screenshot"]), ((224, 448), []),
+                           ((1600, 250), [])):
+            sc = scanner(())
+            sc.scan_bytes("a.png", make_png(size=size))
+            self.assertEqual(kinds(sc), want, size)
+
+    def test_truncated_png_does_not_crash(self):
+        sc = scanner(())
+        sc.scan_bytes("a.png", cp.PNG_MAGIC + b"\x00\x00\x00\x0dIHDR\x00\x00")
+        self.assertEqual(sc.hits, [])
+
+    def test_screenshot_allow_listed_by_path(self):
+        sc = scanner((), cp.Allow(rules=[("docs/hero/*.png", None)]))
+        sc.scan_bytes("docs/hero/banner.png", make_png(size=(1920, 1080)))
+        self.assertEqual(sc.hits, [])
+
     def test_strip_png(self):
         dirty = make_png(chunk(b"tEXt", b"Software\x00tool"), chunk(b"eXIf", b"MM\x00*"))
         clean = cp.strip_png(dirty)
@@ -287,6 +317,19 @@ class RepoTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn(":author: [email]", out)
         self.assertNotIn("real.person", out)
+
+    def test_old_published_commits_skipped_unless_history(self):
+        git(self.repo, "config", "user.email", "real.person@gmail.com")
+        self.commit(files={"a.md": "ok\n"})
+        git(self.repo, "update-ref", "refs/remotes/origin/main", "HEAD")      # pretend it is published
+        git(self.repo, "config", "user.email", "noreply@example.com")
+        self.commit(msg="new", files={"b.md": "x\n"})
+        rc, out, _ = self.scan()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("[email]", out)
+        rc, out, _ = self.scan("--history")
+        self.assertEqual(rc, 1)
+        self.assertIn(":author: [email]", out)
 
     def test_commits_scans_only_the_given_range(self):
         self.commit(files={"a.md": "ok\n"})
@@ -404,9 +447,7 @@ class HookTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("sh") and shutil.which("git"), "needs sh and git")
     def test_hook_blocks_a_bad_commit(self):
-        # a copy of the scanner inside the temp repo, as in a real clone
-        (self.repo / "tools").mkdir()
-        shutil.copy(ROOT / "tools" / "check_public.py", self.repo / "tools" / "check_public.py")
+        # no scanner inside the temp repo, as in a mod repo: the hook runs the toolkit's
         terms = Path(self._tmp.name) / "terms.txt"
         terms.write_text(TERM + "\n", encoding="utf-8")
         quiet_install(["--root", str(self.repo)])
@@ -430,6 +471,23 @@ class HookTests(unittest.TestCase):
         (self.repo / "ok2.md").write_text("fine too\n")
         git(self.repo, "add", "ok2.md")
         self.assertNotEqual(commit("mention " + TERM).returncode, 0)
+        git(self.repo, "reset", "-q", "ok2.md")
+        (self.repo / "1191").mkdir()
+        (self.repo / "1191" / "after.png").write_bytes(make_png(size=(1920, 1080)))
+        git(self.repo, "add", "1191/after.png")
+        res = commit("proof shot")
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("screenshot", res.stdout + res.stderr)
+
+    @unittest.skipUnless(shutil.which("sh") and shutil.which("git"), "needs sh and git")
+    def test_hook_says_rerun_when_the_toolkit_moved(self):
+        quiet_install(["--root", str(self.repo)])
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_bytes(hook.read_bytes().replace((ROOT / "tools").as_posix().encode(), b"/gone/tools"))
+        res = subprocess.run(["sh", str(hook)], cwd=self.repo, capture_output=True, text=True)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("rerun install_hooks.py", res.stderr)
+
 
     @unittest.skipUnless(shutil.which("sh") and shutil.which("git"), "needs sh and git")
     def test_pre_push_blocks_a_personal_email_bound_for_github(self):
@@ -465,6 +523,48 @@ class HookTests(unittest.TestCase):
         self.assertEqual(push("https://github.com/o/r.git", later, bad).returncode, 0)      # only what the push sends
         self.assertEqual(push("https://github.com/o/r.git", zero, bad).returncode, 0)       # deleting a branch
 
+
+class PortabilityTests(unittest.TestCase):
+    def hits(self, path, text, on=True):
+        sc = cp.Scanner([], cp.Allow(), on)
+        sc.scan_text(path, text, allow_path=path)
+        return [h.kind for h in sc.hits]
+
+    def test_regressions_flagged(self):
+        for path, text in (("run.ps1", r'$exe = "D:\tools\bin\x.exe"'), ("cfg.toml", 'root = "E:/games/d2r"'),
+                           ("a.py", r"P = r'C:\work\repo'"), ("w.yml", r"run: c:\build\go.bat")):
+            self.assertEqual(self.hits(path, text), ["machine-path"], path)
+
+    def test_legitimate_forms_pass(self):
+        for path, text in (("a.py", "url = 'https://x.test/a'"), ("a.py", r"r'<drive>:\x'"), ("a.ps1", "$env:TEMP"),
+                           ("a.py", "x = 'C://double'"), ("a.py", "re.compile(r'[A-Z]:')"),
+                           ("a.py", "P = 'C:/x'  # portability: ok (documented example)"), ("README.md", r"set C:\games\d2r")):
+            self.assertEqual(self.hits(path, text), [], (path, text))
+
+    def test_off_by_default_and_allow_file(self):
+        self.assertEqual(self.hits("a.py", "D:/x/y", on=False), [])
+        allow = cp.Allow([("tests/fixtures/**", None)])
+        sc = cp.Scanner([], allow, True)
+        sc.scan_text("tests/fixtures/a.json", "D:/x/y", allow_path="tests/fixtures/a.json")
+        self.assertEqual(sc.hits, [])
+
+    def test_escaped_backslashes_and_cmake(self):
+        self.assertEqual(self.hits("a.json", r'{"root": "D:\\x\\y"}'), ["machine-path"])
+        self.assertEqual(self.hits("CMakeLists.txt", "set(X E:/games)"), ["machine-path"])
+        self.assertEqual(self.hits("notes.txt", "set(X E:/games)"), [])
+        self.assertEqual(self.hits("a.py", r"class C:\n  pass"), [])
+        self.assertEqual(self.hits("a.py", "P = 'C:/x'  # portability: ok"), ["machine-path"])   # reason required
+        self.assertEqual(self.hits("a.py", r"P = 'C:\Users\realperson\x'"), ["user-path"])
+
+    def test_cli_flag(self):
+        with tempfile.TemporaryDirectory() as d:
+            git(d, "init", "-q")
+            (Path(d) / "a.py").write_text("P = 'D:/x/y'\n")
+            git(d, "add", "-A")
+            self.assertEqual(run_main("--root", d, "--no-history")[0], 0)
+            rc, out, _ = run_main("--root", d, "--no-history", "--portability")
+            self.assertEqual(rc, 1)
+            self.assertIn("[machine-path]", out)
 
 if __name__ == "__main__":
     unittest.main()

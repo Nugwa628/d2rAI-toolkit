@@ -1,8 +1,8 @@
-// Pure-JS logic of the hdfx web editor (hdkit/view/web/fxlogic.js): curves, ops, edit queue, widgets, model.
+// Pure-JS logic of the hdfx web editor (assetkit/view/web/fxlogic.js): curves, ops, edit queue, widgets, model.
 // Run: node --test tests/fx_web_logic.test.mjs   (tests/test_hdfx_web.py runs it when node is present)
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as L from "../hdkit/view/web/fxlogic.js";
+import * as L from "../assetkit/view/web/fxlogic.js";
 
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) <= e, `${a} != ${b}`);
 const C1 = () => ({times: [0, 1, 2], values: [[0], [1], [0]], tangents_in: [[0], [0], [0]], tangents_out: [[0], [0], [0]], dim: 1});

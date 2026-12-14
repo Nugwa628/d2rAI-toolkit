@@ -1,0 +1,159 @@
+name: hosted-mod
+
+# Reusable hosted tier for a mod repository (templates/workflows/README.md, "Hosted tier"). Runs on clean GitHub-hosted
+# runners with no game files, no secrets and read-only code access: the mod's Python tests on synthetic fixtures (Ubuntu
+# and Windows), an optional ruff step, and an optional native plugin build with its ctest checks (Windows).
+# It never proves game-data parity: every job is named hosted-*, and each run's summary says so. Keep the mod's
+# table-diff gate (gate.yml, self-hosted) as the parity check; never let a hosted-* check stand in for it.
+# Paths are relative to the caller's repository root. The toolkit is checked out at the caller's pin (toolkit.version)
+# and found through D2R_TOOLKIT with D2R_TOOLKIT_STRICT=1 (docs/toolkit-finder.md).
+on:
+  workflow_call:
+    inputs:
+      toolkit-ref:
+        description: Toolkit commit (full 40-char SHA); empty = the first non-blank, non-comment line of toolkit.version
+        type: string
+        default: ''
+      toolkit-repository:
+        description: Repository of the toolkit; must stay public and trusted (its code runs in every job)
+        type: string
+        default: synpoox/d2rAI-toolkit
+      python-version:
+        type: string
+        default: '3.13'
+      test-dir:
+        description: Folder `unittest discover` starts in
+        type: string
+        default: tests
+      requirements:
+        description: Extra pip packages, space separated (pinned versions)
+        type: string
+        default: ''
+      ruff-version:
+        description: A ruff release; empty = no lint step
+        type: string
+        default: ''
+      ruff-dir:
+        type: string
+        default: tools
+      plugin-dir:
+        description: Folder holding the plugin's build.ps1 (run with -Tests); empty = no plugin job
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  hosted-pin:
+    name: hosted-pin (no game data)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ref: ${{ steps.pin.outputs.ref }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+      - name: Toolkit pin
+        id: pin
+        shell: bash
+        env:
+          REF: ${{ inputs.toolkit-ref }}
+        run: |
+          if [ -z "$REF" ]; then
+            [ -f toolkit.version ] || { echo "::error::no toolkit-ref input and no toolkit.version"; exit 1; }
+            # drop CR and UTF-8 BOM bytes (anywhere: harmless, only an ASCII SHA may survive), then the first non-blank, non-comment line
+            REF=$(tr -d '\r\357\273\277' < toolkit.version | grep -vE '^[[:space:]]*(#|$)' | head -1 | tr -d ' \t')
+          fi
+          # actions/checkout treats only a full SHA as a commit
+          [[ "$REF" =~ ^[0-9a-fA-F]{40}$ ]] || { echo "::error::pin must be a full 40-char SHA for hosted CI (got '$REF')"; exit 1; }
+          echo "ref=$REF" >> "$GITHUB_OUTPUT"
+
+  hosted-python:
+    needs: hosted-pin
+    # run even when hosted-pin failed, so the check fails instead of skipping (a skipped check counts as passing)
+    if: ${{ !cancelled() }}
+    name: hosted-python (${{ matrix.os }}, no game data)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      D2R_TOOLKIT: ${{ github.workspace }}/.d2r-toolkit
+      D2R_TOOLKIT_STRICT: '1'
+    steps:
+      - name: pin job failed
+        if: ${{ needs.hosted-pin.result != 'success' }}
+        run: exit 1
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          repository: ${{ inputs.toolkit-repository }}
+          ref: ${{ needs.hosted-pin.outputs.ref }}
+          path: .d2r-toolkit
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: ${{ inputs.python-version }}
+      - name: Extra packages
+        if: ${{ inputs.requirements != '' }}
+        env:
+          REQUIREMENTS: ${{ inputs.requirements }}
+        run: python -m pip install --quiet --disable-pip-version-check $REQUIREMENTS
+      - name: Unit tests
+        env:
+          TEST_DIR: ${{ inputs.test-dir }}
+        run: python -m unittest discover -s "$TEST_DIR" -v
+      - name: Ruff
+        if: ${{ inputs.ruff-version != '' }}
+        env:
+          RUFF_VERSION: ${{ inputs.ruff-version }}
+          RUFF_DIR: ${{ inputs.ruff-dir }}
+        run: |
+          python -m pip install --quiet --disable-pip-version-check "ruff==$RUFF_VERSION"
+          python -m ruff check "$RUFF_DIR"
+      - name: Tier
+        run: |
+          echo "Hosted tier (${{ matrix.os }}): synthetic fixtures only, no game data. Not a game-data parity check." >> "$GITHUB_STEP_SUMMARY"
+
+  hosted-plugin:
+    needs: hosted-pin
+    name: hosted-plugin (windows-latest, no game)
+    if: ${{ !cancelled() && inputs.plugin-dir != '' }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      D2R_TOOLKIT: ${{ github.workspace }}\.d2r-toolkit
+      D2R_TOOLKIT_STRICT: '1'
+    steps:
+      - name: pin job failed
+        if: ${{ needs.hosted-pin.result != 'success' }}
+        run: exit 1
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5  # v4.3.1
+        with:
+          repository: ${{ inputs.toolkit-repository }}
+          ref: ${{ needs.hosted-pin.outputs.ref }}
+          path: .d2r-toolkit
+          persist-credentials: false
+      - name: PluginSDK submodule (only this one; CascLib is not needed to compile a plugin)
+        run: git -C "$env:D2R_TOOLKIT" submodule update --init --depth 1 third_party/PluginSDK
+      - name: Build and ctest
+        env:
+          PLUGIN_DIR: ${{ inputs.plugin-dir }}
+        run: '& (Join-Path $env:PLUGIN_DIR "build.ps1") -Tests'
+      - name: Tier
+        run: '"Hosted tier: plugin compiled and its game-free tests run. Not a game-data parity check." >> $env:GITHUB_STEP_SUMMARY'

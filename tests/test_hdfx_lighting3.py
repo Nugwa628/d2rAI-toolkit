@@ -6,9 +6,9 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -40,8 +40,8 @@ class Gpu(unittest.TestCase):
     def test_one_gain_for_decals_and_composite(self):
         """A decal over a game shot with a scene rig: the shadow terms are made before the pass, and the plate the decals
         relight and the final composite get the same gain."""
-        from hdkit.fx import render as fr, rspec, sim
-        from hdkit.view import camera, gpu
+        from assetkit.fx import render as fr, rspec, sim
+        from assetkit.view import camera, gpu
 
         class NoVfs:
             def exists(self, p):

@@ -1,4 +1,4 @@
-"""hdkit.fx.colorvariant (lane r3-colorvariant): the game's colour variants. Index rules (37 + state colour shift, 8 +
+"""assetkit.fx.colorvariant (lane r3-colorvariant): the game's colour variants. Index rules (37 + state colour shift, 8 +
 randtransforms entry), the 158-entry table (randtransforms then transforms), the shader maths, the vertex packing, the
 renderer hooks (Material contribution, uniform, per-particle block) and, with a GPU (HDFX_GPU_TESTS=1), one draw.
 No game files needed; the real palette is read when a casc cache copy is present."""
@@ -9,14 +9,14 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import colorvariant as cv, packers as pk, rspec, sim  # noqa: E402
-from hdkit.fx.render import Material  # noqa: E402
+from assetkit.fx import colorvariant as cv, packers as pk, rspec, sim  # noqa: E402
+from assetkit.fx.render import Material  # noqa: E402
 
 PALETTE = Path((os.environ.get("HDFX_PALETTE") or "/nonexistent"))
 
@@ -166,8 +166,8 @@ class Renderer(unittest.TestCase):
         self.assertEqual(cv.fill_block(one, {cv.INPUT: 145.0}, 4, t, True), 4)
 
     def test_prepare_and_uniform(self):
-        from hdkit.fx import render as fr
-        from hdkit.view import camera
+        from assetkit.fx import render as fr
+        from assetkit.view import camera
         rand, shift = _docs()
         vfs = MemVfs({cv.RAND_PATH: json.dumps(rand).encode(), cv.SHIFT_PATH: json.dumps(shift).encode()})
         fxr = _cpu_renderer(fr, vfs)
@@ -189,11 +189,11 @@ class Renderer(unittest.TestCase):
         self.assertTrue(any("table not found" in n for n in fxr2.notes))
 
     def test_coverage_counts_it(self):
-        from hdkit.fx import coverage
+        from assetkit.fx import coverage
         self.assertIn("ColorVariant", coverage.SUPPORTED_RENDER_FEATURES)
 
     def test_api_attr_names(self):
-        from hdkit.fx import api
+        from assetkit.fx import api
         self.assertEqual(api.color_variant_attrs({"ColorVariantIndex": "cold"})["ColorVariantIndex"], [145, 0, 0, 0])
         self.assertEqual(api.color_variant_attrs({"ColorVariantIndex": [141]})["ColorVariantIndex"], [141, 0, 0, 0])
         self.assertIsNone(api.color_variant_attrs(None))
@@ -224,8 +224,8 @@ def _adapter():
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1 (gate first)")
 class Gpu(unittest.TestCase):
     def test_cold_variant_turns_blue(self):
-        from hdkit.fx import render as fr
-        from hdkit.view import camera, gpu
+        from assetkit.fx import render as fr
+        from assetkit.view import camera, gpu
         rand, shift = _docs()
         vfs = MemVfs({cv.RAND_PATH: json.dumps(rand).encode(), cv.SHIFT_PATH: json.dumps(shift).encode()})
         R = gpu.Renderer(msaa=4)

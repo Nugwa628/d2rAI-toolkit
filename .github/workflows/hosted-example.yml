@@ -1,0 +1,24 @@
+name: hosted-example
+
+# The downstream example of the reusable hosted tier (hosted-mod.yml): examples/hosted-mod stands in for a mod
+# repository, and plugin-template for its plugin. The toolkit is pinned to the commit under test.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hosted-example-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hosted:
+    uses: ./.github/workflows/hosted-mod.yml
+    with:
+      toolkit-ref: ${{ github.sha }}
+      test-dir: examples/hosted-mod/tests
+      ruff-version: 0.17.5
+      ruff-dir: examples/hosted-mod
+      plugin-dir: plugin-template

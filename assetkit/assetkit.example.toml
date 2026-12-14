@@ -1,0 +1,69 @@
+# Config of assetkit (the HD viewer, map tools, MCP server and sign-off). Copy to ./assetkit.toml and edit,
+# or point the environment variable ASSETKIT_CONFIG at your copy. Every key is optional.
+# Relative paths are relative to this file. "~" is your home folder. A JSON file with the same keys also works.
+
+[paths]
+work = "~/assetkit-work"            # renders, map working copies, sign-off evidence, the CASC cache
+art_store = ""                   # content-addressed store for large outputs ("" = none). Never inside the git repo.
+rounds = ""                      # review rounds shown on the map page (default <work>/rounds)
+
+[game]
+# A D2R folder whose CASC storage the viewer reads base files from, on demand, into a capped cache.
+# Read only. Best a test copy of the game (see testing/README.md), so a run of your own game never collides with it.
+dir = ""                         # e.g. "D:/d2r-slots/slot-2" or "~/Games/d2r-test"
+casc_cache = ""                  # default <work>/cache/casc
+casc_cache_gb = 4.0
+casc_seeds = []                  # folders with game files you extracted earlier; read first, never written
+casclib = ""                     # CascLib.dll / libcasc.so; default modkit's (MODKIT_CASCLIB, build/CascLib)
+
+[locks]
+# A game folder = the lock a test run holds while it uses that folder. A CASC read of a folder waits only while that
+# folder's own lock exists; other slots' locks never block it. With the testing tools: the slot folder and
+# <runs.dir>/game.lock.<slot>, e.g.
+# "D:/d2r-slots/slot-2" = "~/modkit-runs/game.lock.2"
+
+[mod]
+classic = ""                     # your mod's classic files: a folder with data/global/tiles and data/global/excel
+data = ""                        # your built mod's data folder (with hd/...), e.g. "examples/showcase/out/data"
+d2r_extract = ""                 # D2R's own files; default modkit's cache d2r-data/<build>
+preset_subdir = ""               # if your build moves the mod's own map presets to hd/env/preset/<subdir>/
+
+[signoff]
+# Settings of python -m assetkit.signoff (see assetkit/signoff/config.py for every key). Example:
+# slots = [2]
+# area = 2
+# [signoff.units."ab"]           # a monster token
+# id = "mymonster"               # its monstats Id
+# name = "mymonster"
+# stage = "mymonster/stages/5-build"
+
+[monster3d]
+# Settings of the sprite-to-3D monster scripts (python -m assetkit.monster3d; docs/monster-sprite-to-3d.md). The environment
+# variables ASSETKIT_M3D_DIR, ASSETKIT_M3D_D2R, ASSETKIT_M3D_BLENDER and ASSETKIT_M3D_REALESRGAN win over these.
+# work = ""                      # stages, shots, logs per monster (default <work>/monster3d)
+# d2r_data = ""                  # D2R's own data folder holding hd/character/enemy/<donor>/... (default <d2r_extract>/data)
+# blender = ""                   # Blender 4.5 LTS (default `blender` on PATH); GPL, run as a separate process only
+# realesrgan = ""                # realesrgan-ncnn-vulkan, only for `s1_frames up` (optional)
+
+[monster3d.gen]
+# Providers of the generation steps (python -m assetkit.monster3d gen mesh|image|crop; assetkit/monster3d/gen/).
+# Defaults and the measurements behind them: docs/monster-providers.md. Each model runs in its own venv.
+# mesh = "trellis2"              # image-to-3D: "trellis2" (default; non-commercial route, see trellis2_python), "triposg" (fallback: softer, faster, lighter) or "hunyuan3d" / "hunyuan21" (optional, region-restricted licence)
+# image = "codex"               # concept images: "codex" (default: a separate Codex worker, ChatGPT login, no API key),
+#                               # "diffusers" (local FLUX.2 klein 4B) or "files" (images you supply)
+# codex = ""                     # codex executable (default: on PATH)
+# codex_timeout = 900            # seconds; a timeout is a blocker
+# retries = 3                    # retries on CUDA out-of-memory (the GPU may be shared); triposg uses triposg_retries
+# triposg_python = ""            # python of TripoSG's own venv (diffusers==0.32.2, transformers<4.50)
+# triposg_repo = ""              # a TripoSG checkout
+# triposg_weights = ""           # folder for the weights (downloaded on first use)
+# trellis2_python = ""           # NON-COMMERCIAL route (nvdiffrast: research or evaluation only). python 3.12 venv: torch 2.10+cu128, the CUDA extension wheels, transformers==4.57.1
+# trellis2_repo = ""             # a microsoft/TRELLIS.2 checkout
+# trellis2_weights = ""          # local copy of microsoft/TRELLIS.2-4B
+# trellis2_dino = ""             # local copy of the DINOv3 ViT-L/16 encoder its pipeline.json names (gated upstream: get it with your own Hugging Face access)
+# hunyuan3d_python = ""          # python 3.12 venv: torch 2.10+cu128, diffusers==0.35.2, transformers==4.57.1
+# hunyuan3d_repo = ""            # a Tencent-Hunyuan/Hunyuan3D-2 checkout
+# hunyuan3d_weights = ""         # folder for tencent/Hunyuan3D-2mv (downloaded on first use)
+# flux2_python = ""              # python 3.12 venv: torch 2.10+cu128, diffusers from main
+# flux2_weights = ""             # local copy of black-forest-labs/FLUX.2-klein-4B
+# files_dir = ""                 # the `files` adapter looks up image names here

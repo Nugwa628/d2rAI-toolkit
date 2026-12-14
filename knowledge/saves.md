@@ -7,95 +7,28 @@ Save folder for a mod with `"savepath": "<Mod>/"` in its modinfo.json: `%USERPRO
 Resurrected\mods\<Mod>\` (kept apart from retail saves). D2RLoader also writes its own backups to
 `Saved Games\Diablo II Resurrected\D2RLoader Backups\`.
 
-## Two formats: retail and D2RLoader extended
-
-A `.d2s` written by D2R 3.3 is in one of two layouts. Check which one before decoding anything past the header.
-
-| | Retail 3.3 (v105) | D2RLoader extended format |
-|-|-|-|
-| Version field (0x04) | u16 `0x69`, bytes 0x06-0x07 zero | bytes 0x06-0x07 read `RD` (u32 `0x44520069`); likely the extended marker (observed, not documented) |
-| `gf` stat id / end | 9 bits / `0x1ff` | 16 bits / `0xffff` |
-| `if` class skills | one byte per class skill, count in header byte 0x1a (30 for every retail class) | can be more than 30 per class |
-| Item flag bit 19 (`0x80000`) | clear | set on every item seen |
-| Byte after the item flags | none | 8 bits, `0x05` on every item seen |
-| Item stat id / end | 9 bits / `0x1ff` | 16 bits / `0xffff` |
-| Magic, rare and auto affixes | 11 bits | wider (16 seen for the auto affix; the rest not verified) |
-| Set / unique id | 12 bits | not verified |
-| Item code | Huffman | Huffman (a starter item failed to decode with the retail tree, so maybe not always) |
-
-The extended item fields match the wide form D2R uses for item records on the network (flag bit 19, a format
-byte 5, 16-bit stat ids, `0xffff` end; [item-format.md](item-format.md)). That is an inference from the matching
-fields, not a documented fact. A tool that reads retail saves should **refuse** the `RD` marker rather than guess.
-
-The rest of this file is the retail layout unless a row says "extended".
-
-## Layout (retail v105)
-
-All multibyte integers are little endian. Sections in file order:
-
-| Offset | Size | Section |
-|-|-|-|
-| 0x000 | 403 | header (below) |
-| 0x193 | 298 | quests: `Woo!`, u32 6, u16 0x12a, then 3 difficulties x 48 u16 quest words |
-| 0x2bd | 80 | waypoints: `WS`, u32 1, u16 0x50, then 3 x {u16 `0x0102`, 14 bytes = 112 waypoint bits, 8 zero bytes} |
-| 0x30d | 52 | NPC flags: u16 `0x7701`, u16 0x34, 3 x u64 "introduced", 3 x u64 "congratulated" |
-| 0x341 | var | `gf` character stats, padded to a byte |
-| next | 2 + n | `if`, then n class-skill bytes (n = header byte 0x1a) |
-| next | var | `JM`, u16 root item count, the items |
-| next | var | `JM`, u16 corpse count; per corpse 12 bytes (u32 0, u32 x, u32 y) and a `JM` item list |
-| next | var | `jf`, then a `JM` item list only when a mercenary exists |
-| next | 3+ | `kf`, a presence byte (0/1), then the iron golem's item if present |
-| next | 6+ | `lf` section: u16 1, `lf`, presence byte, zero byte; if present a 0x5c-byte record whose first u16 is the length of the data after it. Written only for game type 3 (header 0xf8) |
-
-Notes on the sections:
-
-- **Quests**: 48 words per difficulty, indexed by quest state id (0 Act I intro, 1-6 the Act I quests, 7 Act I
-  done, 8 Act II intro, ...). Each word is that quest's progress bits.
-- **Waypoints**: 112 bits per difficulty in waypoint order (classic D2 used 39). Waypoint n is bit `n % 16` of the
-  u16 at `+2 + 2 * (n / 16)` inside the 24-byte difficulty block. The first waypoint of Act I is set on every load.
-- **Root count**: socketed items (gems, runes, jewels at location 6) follow their parent and do not count as roots.
-- **Mercenary present** when its experience, seed or name field in the header is nonzero (observed in the loader
-  logic); only then is `jf` followed by an item list.
-- **Corpse**: after a death the save holds one corpse (count must be 0 or 1: more fails the load) with the items it
-  carries. On join the corpse is placed next to the act's town start; once emptied, the next save has count 0
-  (corpse rules in [monster-ai.md](monster-ai.md)).
-
-Addresses, build 93847 (static reading in Ghidra): save path and its 16 KiB buffer `0x4135d0`; save assembly
-`0x52f090` (32 KiB item scratch buffer); header writer `0x534340`; `if` reader `0x52e910`; mercenary rebuild
-`0x530d70`; `lf` reader/writer `0x531510` / `0x533ae0`. D2R never writes a save above 16 KiB (classic: 8 KiB).
+`modkit.saves.finalize` writes the `.d2s` and `.d2rl` as one pair: on a failure it puts the old pair back or leaves
+it as `<file>.modkit-bak` (restore with `modkit.saves.recover`), and it refuses to write while such backups exist.
 
 ## Header
 
-The header writer zero-fills 403 bytes and sets these; every other byte is zero.
-
 | Offset | Size | Field |
-|-|-|-|
+|---|---|---|
 | 0x00 | u32 | signature `0xaa55aa55` |
-| 0x04 | u16 | version `0x69` (105) in 3.3; `RD` at 0x06 = extended format (above) |
+| 0x04 | u16 / u32 | retail: u16 version `0x69` (105) in 3.3, bytes 0x06-0x07 zero. D2RLoader extended format: u32 `0x44520000 \| extended version`, so bytes 0x06-0x07 read `RD`. Saves written by loader 1.3.1 here carry `0x44520005`; the PluginSDK 0.4.0 README documents `0x44520006` for a loader that carries its custom-page change ([the marker](#the-extended-save-marker)) |
 | 0x08 | u32 | file size |
 | 0x0c | u32 | checksum |
-| 0x10 | u32 | **weapon set**: bit 0 set = the second (switched) set is active. Per character |
-| 0x14 | u32 | character flags (hardcore, died, expansion, ladder ...) |
+| 0x15 | u8 | progression: 5 per finished difficulty in the expansion (`0x05` opens Nightmare, `0x0a` Hell, `0x0f` = all done; observed on 3.3 and 3.4; used by `testing/save_edit.py` and `modkit.save_items`) |
 | 0x18 | u8 | class |
-| 0x19 | u8 | constant 16 |
-| 0x1a | u8 | number of class skills in `if` (30 retail) |
 | 0x1b | u8 | level (display) |
-| 0x1c, 0x20 | u32, u32 | created, last played; 0x24 u32 `0xffffffff` |
-| 0x28 | 16 x {u16, u16} | skill hotkeys F1-F16: skill id (`0xffff` none, `| 0x8000` bound to the left button), item |
-| 0x68 | 4 x {u16, u16} | mouse skills: left, right, switched left, switched right (skill, item) |
-| 0x78 | 32 | appearance (component graphics and tints) |
-| 0x98 | 3 x u8 | town per difficulty: act in the low bits, bit 7 = current difficulty (written and read: "When the game writes a save" below) |
-| 0x9b | u32 | map seed |
-| 0x9f | 16 | mercenary: u32 flags (`0x10000` dead), u32 seed, u16 name, u16 type, u32 experience |
-| 0xaf | | six u64 ladder times, then six u32 ladder experience values at 0xdf |
-| 0xf7 | u8 | client byte (inferred label) |
-| 0xf8 | u8 | game type (3 = the newest edition's table set; see the `lf` section) |
-| 0xfb | 4 x 12 | menu items for character select (right hand, left hand, torso, head): u32 code, tint, quality, graphic, flags (tint/graphic labels inferred) |
-| 0x12b | char[] | character name (up to 0x3c bytes in a 104-byte field, NUL terminated) |
-
-**Weapon swap**: the active set lives at 0x10. D2R moves items physically between body slots 4/5 (right/left
-hand) and 11/12 (the alternate hands) when you swap, so the active weapons are always in 4/5; the flag only says
-which set is out. The two "switched" mouse skills at 0x68 belong to the other set.
+| 0x28 | u32[16] | skill hotkeys F1-F16: skill id, `0xffff` = none, `| 0x8000` = bound to the left button (observed) |
+| 0x12b | char[] | character name |
+| 0x98-0x9a | u8[3] | current location of Normal, Nightmare, Hell: `0x80 | (act - 1)` for the active difficulty, 0 for the others (observed on 3.3: `00 00 80` = Hell, act 1) |
+| 0xa1 | u16 | mercenary dead (1 = dead; the game flips it between saves) |
+| 0xa3 | u32 | mercenary id (random; 0 = none hired, and then no merc item list follows `jf`) |
+| 0xa7 | u16 | mercenary name: index into the hireling.txt row's `NameFirst`..`NameLast` strings |
+| 0xa9 | u16 | mercenary type: hireling.txt `Id` (the expansion, `Version` 100, rows) |
+| 0xab | u32 | mercenary experience: `Exp/Lvl` x L^2 x (L + 1) at level L (every game-written level-98 mercenary seen) |
 
 **Checksum**: set the size field, zero the checksum field, then over every byte: `c = rotl32(c, 1) + byte`
 (32-bit). Write `c` at 0x0c.
@@ -109,10 +42,46 @@ def fix_checksum(d: bytearray) -> bytearray:
     d[12:16] = c.to_bytes(4, "little"); return d
 ```
 
+## Quests and waypoints ("Woo!", "WS")
+
+Same offsets in retail (`0x69`) and extended (`0x44520005`, `0x44520006`) saves: 931 local saves read and re-encoded
+byte for byte with `modkit.save_items.read_progress`/`write_progress` (3.4, loader 1.3.1 and 1.4.0; two saves of
+another mod's format were refused).
+
+| Offset | Size | Field |
+|---|---|---|
+| 0x193 | 10 | `Woo!`, u32 6, u16 298 (section size) |
+| 0x19d | 3 x 96 | quest words, u16 x 48 per difficulty (Normal, Nightmare, Hell) |
+| 0x2bd | 8 | `WS`, u32 1, u16 80 |
+| 0x2c5 | 3 x 24 | waypoints per difficulty: `02 01`, 5 bytes of bits (39 waypoints, bit 0 = Rogue Encampment), 17 zero bytes |
+| 0x30d | | `01`, then the NPC section (`w4`) |
+
+A new character: every quest word 0, waypoints `01` (the Rogue Encampment) in all three. Quest words by index
+(37 checked in game, the rest inferred from saves): 1-6 act 1 quests (3 Charsi's imbue), 9-14 act 2, 17-22 act 3,
+25-27 act 4, 35-40 act 5 (35 Larzuk's socket, 37 Prison of Ice, 38 Anya's personalize); the words between are act
+starts and ends. Bits: `0x0001` done, `0x0002` reward waiting (`0x8002` on 3, 35 and 38: the NPC service not yet
+used), `0x1000` added by the game in the difficulty being played.
+
+One difficulty of a game-written character that finished it (copied by `save_items` for `"progress"`): words 0-28
+`0x0001`, 29-31 `0`, 32 `0x0001`, 33-34 `0`, 35-40 `0x0001 0x0001 0x0081 0x0001 0x0001 0x0401`, 41 `0x8001`, the
+rest `0`. Loaded in game (the port, Slot3, 3.4, loader 1.4.0): all three difficulties selectable, every quest in
+the log "completed in a previous game", all 39 waypoints in the menu, the same after Save and Exit and a reload.
+
+Side effects, checked in game on that load:
+- **Anya's resist scroll** is not a saved stat: the game adds +10 to every resistance for each difficulty whose
+  Prison of Ice word has bit `0x80`. All three set: -70% in Hell with no gear; the same character with `0x0001` there
+  shows -100%. `modkit/char_sheet.py` counts it.
+- **Points and life** are not granted on load (unspent points and life were the same after Save and Exit), so a
+  writer that marks quests done adds their rewards to the totals itself, once per difficulty: 5 stat points (Lam
+  Esen's Tome), 4 skill points (Den of Evil, Radament, 2 from Izual) and 20 life (Golden Bird). These are the
+  retail rewards; a mod that changes them needs its own numbers.
+- **NPC services** (Charsi's imbue, Larzuk's socket, Anya's personalize) count as used with `0x0001`; `0x8002`
+  leaves one waiting.
+
 ## D2RLoader sidecar `<name>.d2rl`
 
 | Offset | Size | Field |
-|-|-|-|
+|---|---|---|
 | 0x00 | char[4] | `D2RL` |
 | 0x04 | u16 | version 2 |
 | 0x06 | u16 | header size `0x2c` |
@@ -132,14 +101,9 @@ guide's "Environment badges").
 ## Character stats ("gf")
 
 After the marker `gf`: a bit-packed list (LSB first) of `stat id`, then the parameter (itemstatcost `CSvParam`
-bits, if any), then the value in itemstatcost **`CSvBits`** bits. Pad to a byte at the end.
-
-- **Retail**: 9-bit stat id, list ends with id `0x1ff` (511).
-- **Extended**: 16-bit stat id, list ends with `0xffff`. Extended mode reads the width from `CSvBits` and does not
-  narrow it; a value above the field's maximum is **saturated** on Save and Exit (with `CSvBits` 11, 2327 unspent
-  stat points came back as 2047). Size the columns for what a character can earn.
-
-Values keep their stored form: life/mana/stamina are stored `<< 8` (fractional bits), not as displayed.
+bits, if any), then the value in itemstatcost **`CSvBits`** bits. Under D2RLoader's **extended** save format the
+stat id is **16 bits** and the list ends with `0xffff` (retail D2: 9-bit ids, end `0x1ff`). Life/mana/stamina are
+stored `<< 8`. Pad to a byte at the end.
 
 Useful rules: experience.txt row L is the experience at which level L+1 starts; charstats
 `LifePerLevel`/`ManaPerLevel`/`StaminaPerLevel` are quarter points per level; `StatPerLevel` and
@@ -147,129 +111,105 @@ Useful rules: experience.txt row L is the experience at which level L+1 starts; 
 
 ## Class skills ("if")
 
-After `if`: **one byte per class skill** (hard points), in the order of that class's skills by skill ID. The count
-is header byte 0x1a. Retail: 30 bytes (30 class skills). With D2RLoader's extended format a class can have more (an
-overhaul ran several times 30). Setting a byte works with the checksum and sidecar updates.
+After `if`: **one byte per class skill** (hard points), in the order of that class's skills by skill ID. Retail:
+30 bytes (30 class skills). With D2RLoader's extended format a class can have more (an overhaul ran several times 30).
+Setting a byte works with the checksum and sidecar updates.
 
 ## Items ("JM" + u16 count)
 
-Bit-packed (LSB first), each item padded to a byte. The full retail record (every quality, the stat list, gold,
-ears, sockets) is in [item-format.md](item-format.md). Short form:
+Bit-packed (LSB first), each item padded to a byte. Retail 3.3 layout, as decoded:
 
-| Field | Retail bits | Extended (observed) |
-|-|-|-|
-| flags | 32 | 32, bit 19 `0x80000` set (and `0x800000`) |
-| format byte | none | 8, value `0x05` |
-| version | 3 | 3 |
-| location, body slot, x, y, page | 3, 4, 4, 4, 3 | same |
-| code | Huffman, 4 symbols | Huffman |
-| compact items | gold / quest difficulty, realm-id bit (+128), stack byte bit (+8) | same order |
-| filled sockets, seed, level, quality | 3, 32, 7, 4 | same |
-| picture flag (+3), auto affix flag (+id) | 1 + 3, 1 + 11 | 1 + 3, 1 + **16** |
-| quality fields | magic 11 + 11, set/unique 12, rare 8 + 8 names + 6 x (1 + 11) | widths not verified |
-| stats | 9-bit id, `Save Param Bits`, `Save Bits` (value + `Save Add`), end `0x1ff` | 16-bit id, end `0xffff` |
+| Field | Bits | Notes |
+|---|---|---|
+| flags | 32 | 0x10 identified, 0x800 socketed, 0x10000 ear, 0x20000 starter, 0x200000 simple, 0x400000 ethereal, 0x1000000 personalized, 0x4000000 runeword |
+| (3.3) | 8 | 0x05 on every item seen |
+| version | 3 | 5 |
+| location, equip slot, x, y, page | 3, 4, 4, 4, 3 | |
+| code | Huffman, 4 chars | D2R's item-code tree |
+| simple items | 1 + 128, then 1 | unique-id flag + 128-bit id, socket bit; done |
+| sockets filled | 3 | |
+| item id | 32 | |
+| item level, quality | 7, 4 | |
+| picture flag, class-specific flag | +3, +16 | auto-affix id is 16 bits in 3.3 (11 in 2.x) |
+| quality fields | | set/unique id, affixes, rare names (3.3 widths not verified) |
+| defense / durability | itemstatcost `Save Bits` / `Save Add` | |
+| stats | 16-bit id, `Save Param Bits`, `Save Bits` (value + `Save Add`) | end `0xffff` |
 
-The gold record's trailing bit is an owner bit: set when the pile carries owner info (unit flag `0x400`) with owner
-type 0, a player (writer `0x37fc80`).
+### Extended items, version 6 (D2RLoader 1.4.0)
 
-Save pages are the engine page + 1: inventory 1, cube 4, stash 5 (location 0 = grid). Location 1 is the body, 2
-the belt (slot in x), 4 the cursor, 6 inside a socket.
+Save version word `0x44520006`, item version 6. Read and written by `modkit/save_items.py`
+(`python -m modkit.save_items --help`). Evidence: 218 game-written saves from a mod's test slots (all eight classes,
+D2R 3.4 build 95032, D2RLoader 1.4.0-beta) decode and re-encode byte for byte, and eight characters written from loadouts loaded in game with full gear,
+kept it through Save and Exit and a reload (#435). LSB-first, as above; differences from the retail table:
 
-Item stat fields hold `(value >> ValShift) + Save Add`, so a load and save drops the low shifted bits; `gf` is never
-shifted. The exact writer and reader rules are in [item-format.md](item-format.md#stat-values-and-valshift).
+| Field | Bits | Notes |
+|---|---|---|
+| flags, version, mode | 32, 8, 4 | version `6`; mode `10` on every record seen. `0x10000000` adds a trailing field (below) |
+| location, equip slot, column, row, page | 3, 4, 4, 4, 3 | equipped records repeat the slot as the column; socket children use location **6** (location 4 made the engine drop them) |
+| simple records | quest difficulty 2 (quest items with `questdiffcheck`), GUID flag + 128, 1 bit, then a 9-bit quantity when misc `stackable` or `AdvancedStashStackable` is 1 | gems and runes in sockets are simple records |
+| quality fields | | magic: prefix 16 + suffix 16, ids count every magicprefix/magicsuffix row, the `Expansion` row too. Set/unique: 16 (zero-based record). Rare/crafted: name 16 + name 16, then **8** affix slots (flag + 16) |
+| runeword | 16 | the game writes `0x5000 \| (runes.txt record + 27)`; `0x2000 \| ...` also loaded |
+| tome | 5 | before the GUID, for `tbk`/`ibk` |
+| GUID | 1 + 128 | |
+| quantity flag | 1 | |
+| defense, durability | `Save Bits` of armorclass, maxdurability, durability | current durability only when the maximum is not 0 |
+| quantity | 9 | when `stackable` is 1, or `AdvancedStashStackable` is 1 and the quantity flag is set |
+| stash-stack bit | 1 | when `AdvancedStashStackable` is 1 (gems, runes, some keys; not quivers or tomes) |
+| sockets | 4 | when flag `0x800` is set; may exceed the base's `gemsockets` (a mod's socket corruption) |
+| set mask, lists | 5, then one stat list per set bit | quality 5 |
+| stats | 16-bit id, **32-bit** param when `Save Param Bits` is set, `Save Bits` | sorted by id; then a runeword list when flag `0x4000000` |
+| flag `0x10000000` field | 52 | a time-like value; the records seen bound the width to 51-53 bits |
+| end | 1 zero bit (8 when the stash-stack bit is 1), then zero padding to a byte | so a record ending on a byte boundary still gets a zero byte: without it the next item's header was read wrong and the gear corrupted |
 
-## What the game does on load
+A mod's item corruption is ordinary stats: a cube recipe adds `corrupted` (param 0, value = the outcome number),
+`corruptor`, and the outcome's mods; a socket outcome sets the socket count. Game-written corrupted items carry
+`corruptor` values above the recipe's 1001 (observed 1312-1901).
 
-Build 93847, from the save processor `0x52e910` (static reading unless noted):
+Set lists: set list *i* holds setitems `aprop{i+1}a/b` (a Tal Rasha amulet stores its 3-piece `cast2` in list 2). With
+`add func` 2 list *i* is active with *i*+2 pieces worn, with 1 when the set's *i*-th other item is worn; a decoded
+item's merged stat lines therefore overstate a partial set (the Combustor's FCR is 155, not 175).
+`python -m modkit.save_items --sheet <char.d2s> --excel <excel> [--text]` (`modkit/char_sheet.py`) totals a save's
+gear into the character sheet with breakpoints, as JSON (schema `modkit.char_sheet/1`) or text (#439).
 
-| Step | What happens | Confidence |
-|-|-|-|
-| Header (`0x531e70`) | allocates the player unit (`0x490410`), then `0x531180` -> `0x490b00`: **one** game-seed step, low word -> unit `+0x30`, seed `+0x28` = `{low, 666}`; player in mode 1 | static only |
-| Items | the item section goes through a D2RCore thunk (`0x3e2b6ca`) back into the exe (`0x41f0b0`), which picks the reader by version (`0x421d20` for 105). Each root item and each socket child is made through the unit allocator: **two game-seed steps and the next item id each**, in save order; an item it skips is still made, then freed | high (seed and id order matched the join) |
-| Then | corpses (`0x531af0`, a corpse body is seeded from the game seed), the hireling (`0x530d70`), the other sections; each shared-stash tab holder unit (`0x52f8d0`) is seeded the same way | static only |
-| Stat rules (`0x5311f0`) | carried gold (14) below 0 or above `10000 x level` -> **0**; stash gold (15) below 0 or above 2,500,000 -> 0; stamina (10) -> max; life (6) 0 -> max life, else capped at max (items included); mana (8) -> max if the saved life was 0, else capped. Also sets stats 67, 68, 69 to 100 and stat 30 from class and level | static only |
+### Corpse, mercenary and golem (version 6)
 
-So an edited gold value above the limit loads as **zero**, not as the limit. Classic wrote life and mana back
-unchanged; the cap and refill are D2R's.
+After the character's `JM` list, in order (saves the port's game wrote, D2RLoader 1.4.0):
 
-Other load facts:
+| Part | Layout |
+|---|---|
+| corpses | `JM`, u16 count (0 or 1), then per corpse 12 bytes (u32 unknown, u32 x, u32 y) and the corpse's own `JM` item list |
+| mercenary | `jf`; while one is hired (header merc id not 0), its `JM` item list with the same records as the character's: equipped (location 1) with the character's slot numbers, socket children after their parent and not counted. With none: nothing, `kf` follows |
+| golem | `kf`, a u8 (1 = an item follows), then the trailer (`01 00 6c 66 00 00` seen) |
 
-- More than one corpse: the save does not load (`0x531af0` takes 0 or 1).
-- Items with the same 128-bit realm id: only the first loads, the rest are dropped (observed). Give every
-  hand-made item its own id.
-- The quest record gets a load reset (see [engine-server.md](engine-server.md#6-quests)).
-- New character names: 2-15 ASCII letters with at most one `-` or `_`, never first or last.
-- Join: right after the unit control message the owner gets every item once in save order: equipped 0x9d action 6,
-  stored (inventory, cube, stash) 0x9d 4, belt 0x9c 0x0d, socket children 0x9d 0x12 right after their parent.
-  Cursor, ground and dropping items are not sent. Another client only gets the equipped items (and their sockets)
-  when the player's unit reaches it (observed for the owner; other clients static only).
+The merc item records round-trip byte for byte with the character's codec. Which item a mercenary can hold comes from
+data: the type's `Class` is a monstats row (counted without the `Expansion` divider), its `rightArmItemType` and
+`leftArmItemType` are the item types for the two arms (`none`: nothing) and `canNotUseTwoHandedItems` refuses
+two-handers. The other slots are the ones the mod's `hirelinginventorypanelhd.json` shows (D2R's own: head, torso and
+the two arms); the port's panel adds neck, rings, belt, boots and gloves, and its mercenaries wear all ten.
+`modkit.save_items` writes all of this from a loadout's `mercenary` block.
 
-## When the game writes a save
-
-Build 93847, static reading of the host side; classic names and flow from 1.10/1.14d for comparison. Confidence is
-high for the timer and the forced save (each step read), medium where marked.
-
-- **Periodic timer** (head of `0x408ea0`, the per-frame client update). `game+0x5800` holds the time of the last
-  save on the host's millisecond clock (`0x120d720`). A zero field is stamped and nothing is saved (the game's first
-  frame). After that, nothing happens until `now - field > 30000` (signed, strict: the 751st frame at 25 frames a
-  second). Then it walks the clients (`game+0x138`) for one that has a player; with none it saves nothing **and does
-  not restamp**, so the save comes on the first frame a player is loaded. With one it calls the save and restamps.
-  Classic used `frame % 8192` instead.
-- **The save** (`0x41e0d0(game, leaver)`, leaver null for the timer and forced saves) writes **every** client that
-  has a player: no dirty check, no skip for a dead or hardcore-dead player. Per client it logs
-  "PLAYERSAVEWrite(sPlayerSaveToStream) - IsPlayerExit", has D2RCore write the `.d2s` into a buffer and sends it
-  through the same chunk sink the upload uses (on a hosted game that is the `0xb3` stream every 30 s; medium for the
-  sink emitting `0xb3`). With the shared stash on, each tab section follows as its own file, then an optional side
-  file and one empty chunk that ends the stream. Classic's realm path skipped a save that differed only in checksum,
-  last-played time and map seed; D2R's realm path was not read.
-- **Forced save** (`0x406e10(game)`): calls `0x41e0d0(game, 0)` and stamps `game+0x5800`, so every player is saved
-  at once and the 30 s timer restarts. Callers: the Dead mode enter (`0x42a5e0`, `0x42e1bd`) for a hardcore
-  character only, tested on the character's own flags (`0x486900(client, 4)`), not the game setting; the NPC
-  buy `0x53d850`, sell `0x53f1a0` and Cain's identify `0x53c2b0` when they went through; Akara deciphering the
-  Scroll of Inifuss (`0x5e0830`, `a1q4.cpp`); and unidentified sites in `PlrMsg.cpp` (`0x4f2490`, `0x4fa27e`,
-  `0x4fd28f`), `a3q3.cpp` / `a4q3.cpp` / `a5q3.cpp` (`0x5ef040`, `0x5e5210`, `0x54d610`) and `0x4f461d`.
-- **Leave** (`0x405f1c`): the host calls `0x41e0d0(game, leaver)`, so every player in the game is saved and pushed,
-  not only the leaver, then restamps `game+0x5800`.
-- **Death**: the save's Dead flag (`0x8` in the character flags at 0x14) is set on every death; a hardcore
-  character (`0x4`) also forces a save of everyone (above).
-- **Game end**: the 300 s empty-game rule is in [engine-limits.md](engine-limits.md).
-
-**The header at a write** (classic writer PlrSave2; D2R's header writer `0x534340` lives behind D2RCore and its
-stamping was not read, so this is the classic rule): `town[difficulty] = act | 0x80` for the game's difficulty, and
-the other two difficulties' bytes lose bit 7. The map seed, the weapon set bit, the mouse skills and the last-played
-time are written from the live character.
-
-**The act at a load.** The town byte for the game's difficulty names the act in its low bits. Classic's load
-(PlrSave2) falls back to Act I for a byte of 5 or more, and for Act V in a non-expansion game; it does not check the
-act against the quest record. An act opens through the quest words 7, 15, 23 and 28 (Act I to IV completed, bit 0);
-Warriv's trip to Act II writes word 7 as `0x2001` (bits 0 and 13), as the trip's captured `0x28` shows. A hand-edited
-town byte for an act whose previous act is not completed is untested on the D2R host (medium).
-
-**Where a joining player and saved corpses land** (1.14d, matched by D2R captures where two players joined, respawned
-and left corpses on the same subtiles):
-
-- The join (CLIENTS_SpawnPlayer `0x5394a0`) uses DUNGEON_FindActSpawnLocationEx (`0x61b060`): the act's start tile
-  + 3, through a free-spot search with collision mask `0x1c09` (wall, no-player, object, door, no-path). A player's
-  footprint is `0x80` (COLLIDE_PLAYER), which that mask leaves out, so a second player joins **on top of** the first.
-- A respawn (`0x3f`) in the same act warps to the same point with the same mask. Only an act change
-  (LEVEL_ChangeAct) searches with `0x1c89`, which adds `0x80`.
-- Each saved corpse is placed by PLAYER_PlaceCorpse with mask `0x9c19` (includes COLLIDE_CORPSE `0x8000`) from that
-  same point. The body is allocated with no room, and the collision writer writes nothing for a unit whose old room
-  is null, so one placed corpse does not push the next away: several players' saved corpses share a subtile.
+In game (the port, D2R 3.4 build 95032, D2RLoader 1.4.0, 2026-12-06): a level 99 Sorceress written with an
+Act 2 Might mercenary (type 35) wearing ten items loaded in Hell, showed "Level 98 Desert Mercenary" with all ten
+items, and kept them through Save and Exit and a reload. A type whose hireling.txt rows have **`Act` 0** (the port
+Resurrected's Holy Freeze, types 10 and 34) cannot be loaded: the game asserts `mc != 0` in
+`D2Game\src\Unit\SUnitProxy.cpp` line 46 and crashes as the character enters the game. Only Act 1-5 types are
+hirable mercenaries.
 
 ## What is safe to hand-edit
 
 | Edit | Safe? |
-|-|-|
+|---|---|
 | Level (header + stat 12), experience, stat points, skill points, base stats | Yes (fix checksum, size, sidecar) |
 | Class skill bytes ("if") | Yes |
-| Gold, waypoints, quests | Likely (not tested in game) |
-| Retail items, with a codec that round-trips the file byte for byte first | Workable; a library written this way re-read every game-written save byte for byte, but a changed save has not been loaded by the client yet (unverified) |
-| **Items under the extended format** | **No.** The extended format stores wider item/stat/affix/skill IDs whose exact widths are not documented; two hand-built items made the characters vanish even with correct checksums and hashes |
+| Gold | Likely (not tested) |
+| Progression, waypoints, quests | Yes, with `modkit.save_items` `"progress"` ([layout above](#quests-and-waypoints-woo-ws)) |
+| **Items under the extended format** | **Version 6 only:** with `modkit.save_items` ([layout above](#extended-items-version-6-d2rloader-140)), or by the verified procedure in [save-editing.md](save-editing.md) (game-written template, byte-exact round trip first, one loader version and schema). Personalized items and custom pages are unverified; rare, crafted and set items decode and re-encode byte for byte but have not been written and loaded in game. Hand-built items without that procedure made characters vanish even with correct checksums and hashes |
 | Item widths after changing itemstatcost `Save Bits`/`CSvBits` | Existing saves break: decide widths before release |
 | Quest words, for test characters | Yes, closed save. Reset the quests a test needs: D2R runs a quest's kill handler only while the quest is open in that difficulty, so a test that passed once fails on the same character later |
 
-Get test items with D2RLoader's debug-mode **Item Spawner** instead of writing items.
+For quick test items, D2RLoader's debug-mode **Item Spawner** is still the lowest-risk source. To write items offline,
+use `python -m modkit.save_items` (a whole version-6 character from a loadout, loaded once in game afterwards) or
+follow [save-editing.md](save-editing.md), and respect its limits.
 
 ## Notes
 
@@ -280,13 +220,101 @@ Get test items with D2RLoader's debug-mode **Item Spawner** instead of writing i
   is an empty header and the client crashes (`BC_ASSERT: hUnit`, then a null read in the item packet handler) the
   moment such an item drops, is gambled or comes out of the cube. 1.13c's writer skipped the layer instead. Fix the
   data: clear the parameter, or give the stat param bits before players have saves.
-- A plugin page registered through the PluginSDK inventory service is saved with the character (observed: as an
-  extra item page). A character with items on that page **refuses to load** when no plugin provides the page; the
-  save is left unchanged, so nothing is lost. Only one such page per game.
 - Files next to `<name>.d2s`: `<name>.d2rl` (D2RLoader sidecar), `<name>.key` (key bindings), `<name>.map` and
   `.ma0`-`.ma3` (explored automap per level `Layer`; a cel above the atlas's 1,498 or a `Layer` of 100+ corrupts it,
   [engine-limits.md](engine-limits.md)). The mod's save folder also holds its own `Settings.json` (Quick Cast and
   the other options are per mod).
 - The shared stash is a separate file per mod save folder (`SharedStashSoftCoreV2.d2i`); it must stay valid (an
-  empty valid stash is fine). Its tabs belong to the account, not the character. The folder also holds
-  `Settings.json` and loot-filter files (`*.fltr`). The `.d2i` layout is not documented here.
+  empty valid stash is fine). The folder also holds `Settings.json` and loot-filter files (`*.fltr`).
+
+## The extended-save marker
+
+The first four bytes after the signature tell the formats apart.
+
+| Source | What it says |
+|---|---|
+| PluginSDK 0.4.0 README ("Inventory and Custom Player Pages") | Extended character version `0x44520006` and item version 6. Earlier extended saves (`0x44520005`, item version 5) still load and use the new format after their next save |
+| A scan of the first 8 bytes of 1,051 `.d2s` files (test-slot characters and loader backups, written up to 2026-11-12 by loader 1.3.0-1.3.1) | 844 read `69 00 00 00` (retail: u16 `0x69`, then zero). 207 read `05 00 52 44` (u32 `0x44520005`, extended). **None** read `0x44520069` or `0x44520006` |
+
+So the u32 at 0x04 is `0x44520000 | extended version`: `RD` (`0x52 0x44`) in bytes 0x06-0x07, the version in the low
+16 bits. Both numbers are right for their loader version: **5** on saves written by loader 1.3.1, which ships SDK 0.3.0
+services ([d2rloader-capabilities.md](d2rloader-capabilities.md), "Loader and SDK differ"); **6** is documented by the
+SDK 0.4.0 README for a loader that carries its custom-page change, and the scan above found none. Version 6 has since been written and round-tripped by hand ([save-editing.md](save-editing.md)). A tool must not compare the whole u32 to one constant. Test
+bytes 0x06-0x07 for `RD` to tell extended from retail, and read the low 16 bits as the extended version
+(`testing/lod_checks.py` does the first).
+
+`0x44520069` was an earlier note, never seen in a scan. It is most likely the retail version value `0x69` read
+together with the `RD` bytes (inference). If a save ever shows `0x06`, it was rewritten by a newer loader, one-way
+(below).
+
+## Retail and extended compared
+
+The format is chosen per mod with `[d2rcore.save_format] mode = "extended"` in the mod's
+`d2rloader/config/d2rloader.toml` ([tables.md](tables.md)); retail is the default. Source tags: **doc** = the loader's
+changelog (1.3.0-beta, 1.1.0-beta), guide or the PluginSDK README; **code** = read in this toolkit or in a public
+Rust `.d2s` parser (v96-v105); **observed** = seen in this toolkit's own tests, not root-caused; **unverified** = not tested in game.
+
+| Fact | Retail (`.d2s` v105) | D2RLoader extended | Source |
+|---|---|---|---|
+| Loads where | Retail D2R and D2RLoader | D2RLoader with extended mode on, nowhere else ("cannot load in retail D2R or with extended mode disabled") | doc |
+| Character stat id ("gf") | 9 bits, list ends `0x1ff` (ids 0-510) | 16 bits, ends `0xffff` | code |
+| Item stat id | 9 bits, ends `0x1ff` | 16 bits, ends `0xffff` (item version 6, one tested schema; other schemas unverified) | observed ([save-editing.md](save-editing.md)); code |
+| Class skills ("if") | exactly 30 bytes, one per class skill | more than 30 allowed | doc |
+| Skill ids inside items (oskill, charges, chance-to-cast) | bounded by the stat's `Save Param Bits` | full skill id up to 32,767 | doc |
+| Magic prefix / suffix id | 11 bits (rows 0-2047) | wider ("preserve the wider affix IDs") | code; doc |
+| Rare name ids | 8 bits each | not stated | code |
+| Unique / set id | 12 bits, shared field (rows 0-4095) | high ids need extended (tables go to 32,768 rows) | code; doc |
+| Runeword id | 16-bit field | not stated | code |
+| Item x / y | 4 bits per axis, so a grid is at most 16 x 16 | same | doc |
+| Character file size | 65,535 bytes | **1 MiB** | doc |
+| Custom player pages (plugin inventories) | 1, and the save does not record which plugin owns it | **up to 247**, each identified by plugin scope + plugin id + `logicalId` | doc |
+| Hand-built items | retail layout decoded here | Early history: two hand-built items were rejected and the characters vanished with correct checksums and hashes (root cause unconfirmed). Later, items written by the scoped procedure in [save-editing.md](save-editing.md) loaded and survived a Save and Exit | observed |
+| Public parsers | read v96-v105, widths from `itemstatcost` | none found | code; unverified |
+
+Retail D2R character stat ids in 3.3 use ids 0-367 (build 93847 `itemstatcost` has 368 rows), well inside 510.
+
+**The sidecar** `<name>.d2rl` (written beside both formats) records the saved mod, plugins, native save identity and
+the `itemstatcost` schema (changelog 1.1.0-beta), plus the hashes above. A save from a missing, different, older or
+incompatible environment gets one combined warning. The body layout beyond the hashes is not documented.
+
+**Format is permanent per character.** Nothing documents a retail-to-extended or extended-to-retail conversion, and
+the loader guide says changing the default mod does not convert a character. Turning extended on after players made
+characters is therefore unverified at best: decide before the first release. The toolkit installer writes the extended
+`d2rloader.toml` only when the file is missing, and never overwrites an edited one. The validator checks the 30-class-
+skill rule only when extended saves are allowed; it does not check ids above the retail widths (511 stats, 2047
+affixes, 4095 uniques and sets).
+
+## Loader updates and extended saves
+
+| Fact | Source |
+|---|---|
+| The extended format first shipped in loader 1.3.0-beta (2026-09-15); 1.3.1-beta followed on 2026-09-24. Every release is labelled beta | doc |
+| The save tools (`modkit/saves.py`, `testing/save_edit.py`) refuse any version word but `0x69` and `0x44520005`, so the pinned stat editor cannot open a loader 1.4.0 save (`0x44520006`). Manual byte edits plus `modkit.saves.finalize` do work on one: see [save-editing.md](save-editing.md). `modkit/save_items.py` reads and writes only `0x44520006` (item version 6) | code; observed |
+| It has changed once (not yet in saves written by loader 1.3.1): SDK 0.4.0 moved the character version `0x44520005` to `0x44520006` and the item version 5 to 6. Older saves still load and **are rewritten in the new format on their next save**. Old custom-page items do not name their plugin: load and save them once with only their original page active | doc |
+| Whether an older loader reads a save written by a newer one is not documented: assume one-way | unverified |
+| Multiplayer checks the save format; TCP/IP also checks loader version, mod, shared plugins and the `itemstatcost` schema | doc |
+| Server and shared plugins are recorded in the character's plugin history; client-only plugins are not | doc |
+| A missing custom-page provider: the loader copies the save to `D2RLoader Backups\Recovery`, loads the character **without those items** and warns. If the copy fails the load stops; other placement errors also stop it | doc |
+| The loader backs up offline characters and shared stashes before each session's first save, keeping 1-100 snapshots in `D2RLoader Backups` (one folder for every mod, not per savepath) | doc |
+
+The extended layout belongs to the loader's authors: a loader update can migrate saves forward without asking. Keep a
+corpus of test characters and load them in every candidate loader before a release.
+
+## When the host writes a save
+
+Upstream static reading of D2R 3.3 build 93847, with high confidence for the timer and forced saves. The
+host records the last write on a millisecond clock. After strictly more than 30 seconds the save walk writes
+every player with a unit, including unchanged players. NPC buying, selling and identifying, scroll decipher,
+and hardcore death can force a save and restart the timer. A player's departure also saves the other players.
+See the [registry](d2r-93847-addresses.md#host-save-and-client-ui-research-build-93847) and
+[upstream audit](upstream-engine-research.md). Retail and extended serialization rules still apply.
+
+## Savepath
+
+`"savepath": "<X>/"` in modinfo.json sets the folder (`...\Saved Games\Diablo II Resurrected\mods\<X>\`), apart from
+retail. It holds the mod's shared stash, `Settings.json`, loot filters, and beside each character its `.d2rl`, `.key`,
+`.map` and `.ma0`-`.ma3`. **Changing `savepath` hides the old characters**: nothing moves or converts them, and
+character select shows only the new folder. The same savepath under another mod loads these characters against
+foreign tables (unverified; the default-mod trap is in [d2rloader.md](d2rloader.md)). Treat the value as frozen with
+the tables ([tables.md](tables.md), "Freeze before release"). If a project's install step rewrites both modinfo files
+from `mod.json`'s `savepath` on every install, `mod.json` is the value to freeze.

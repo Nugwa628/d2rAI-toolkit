@@ -6,15 +6,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import context as C  # noqa: E402
-from hdkit.fx import packers as pk  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
+from assetkit.fx import packers as pk  # noqa: E402
 
 
 class LiquidInputs(unittest.TestCase):
@@ -39,7 +39,7 @@ class LiquidInputs(unittest.TestCase):
 class LayerBatch(unittest.TestCase):
     def test_duplicate_layer_names(self):
         from types import SimpleNamespace as NS
-        from hdkit.fx import render as R
+        from assetkit.fx import render as R
         a = NS(count=3, renderer_inputs={4: {}}, fields={})
         b = NS(count=0, renderer_inputs={5: {}}, fields={})
         st = NS(layers={"Bubble": a, "Bubble#7": b})

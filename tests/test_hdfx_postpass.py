@@ -5,15 +5,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.view import assao, gpu  # noqa: E402
-from hdkit.fx import lighting  # noqa: E402
+from assetkit.view import assao, gpu  # noqa: E402
+from assetkit.fx import lighting  # noqa: E402
 
 EXT = (94.28090667724609, 53.03300476074219)      # the game's ortho view at 1600 x 900 (NDCToViewMul)
 CAP = Path(os.environ.get("HDFX_POSTPASS_CAPS") or "/nonexistent")   # RenderDoc pass dumps of one game frame (rd4268*/...)

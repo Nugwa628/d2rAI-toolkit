@@ -1,6 +1,6 @@
 # hdfx: back-face culling (lane r3-cull)
 
-Code: `hdkit/fx/cull.py` (rule, front face), used by `fx/render.py` (`Material.cull`, the pipeline's `cull_mode` and
+Code: `assetkit/fx/cull.py` (rule, front face), used by `fx/render.py` (`Material.cull`, the pipeline's `cull_mode` and
 `front_face`). Tests: `tests/test_hdfx_cull.py`.
 
 ## What the game does (read in the decrypted D2R image)

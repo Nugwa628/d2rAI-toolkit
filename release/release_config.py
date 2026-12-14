@@ -36,7 +36,7 @@ DEFAULTS = {
     "game": {
         "version": "3.3.0",          # D2R's version, shown in the notes
         "build": "93847",            # the D2R build the plugin needs
-        "image_timestamp": "",       # optional: PE TimeDateStamp of D2R.exe, e.g. "0x6ab3782c"
+        "image_timestamp": "",       # optional: PE TimeDateStamp of D2RLoader.exe (the image plugins check), e.g. "0x6ab3782c"
     },
     "d2rloader": {                   # the pinned D2RLoader: informational for the downloader (it never downloads it)
         "version": "1.3.1-beta",
@@ -59,6 +59,42 @@ DEFAULTS = {
         "exe_name": "MyMod-Downloader.exe",
         "exe": "",                    # default path of the built exe for `publish --downloader` (release.sh)
         "min_version": "",            # optional: manifest "launcherMin", the oldest downloader that can install the release
+    },
+    "catalog": {                      # schema 3 for the Resurrected launcher (package_release.py); off while product_id is ""
+        "product_id": "",             # stable machine ID, e.g. "mymod"; release_id is <product_id>-<version>
+        "min_launcher_version": "0.1.0",
+        "loader_series": [],          # supported D2RLoader MAJOR.MINOR series, e.g. ["1.4"]: any patch or prerelease;
+                                      # replaces loader_versions and loader_files (launcher #313)
+        "loader_versions": [],        # allowed D2RLoader versions; [] = [d2rloader.version]
+        "loader_files": [],           # [{path, version}]: the official D2RLoader files to pin by sha256 (version = d2rloader.version)
+        "required_settings": [],      # [{file, key, value}]; file must be in package.preserve (shipped_default)
+        "loader_save_format": {},     # optional {file, key, value}, same rule
+        "save_breaking": False,       # true: characters of the previous release may not load ...
+        "incompatibility_notice": "",  # ... and this text says so (required exactly then)
+        "save_format_version": 0,     # >= 1: the save format this release reads, raised with each save break; 0 = not emitted
+        "unnumbered_compatible_versions": [],  # versions from before numbering whose saves this release reads (launcher #290)
+        "upcoming": [],               # other product IDs feed.json lists as upcoming
+        "header_image": "",           # optional Patch Notes banner: an https URL on github.com or objects.githubusercontent.com
+        "game_exe": "",               # the real D2R.exe the release was tested with (--game-exe beats it)
+        "feed_url": "",               # the shared catalog feed every product's releases update ("" = feed.json on this release)
+        "feed_repo": "",              # with feed_url: the GitHub repository whose release holds the shared feed.json ...
+        "feed_tag": "",               # ... and that release's tag
+    },
+    "packs": {                        # schema 4 for the launcher: content-addressed packs (package_release.py); off while fallback is ""
+        "fallback": "",               # the group of every file no [[packs.groups]] pattern matches; setting it turns pack mode on
+        "groups": [],                 # [{name, paths}] in order: a file joins the first group with a matching pattern
+        "budget": 1 << 30,            # uncompressed bytes per pack: a bigger group is split, in path order, into name.1, name.2, ...
+        "max_archive_size": 1 << 30,  # a built pack (and the complete archive) must stay below this; always below 2 GiB
+        "complete_archive": False,    # also build the complete <folder>-<version>.7z (manual installs); default pack-only
+    },
+    "stage": {                        # release/stage.py: how the installed mod folder is laid out for the release
+        "plugins": [],                # built plugin names (no .dll) copied into d2rloader/plugins/
+        "plugin_build_dir": "plugin/build/Release",   # where those DLLs are built, relative to the project
+        "companions": False,          # install generated/companions/ (release/companions.py fetch) with the mod
+        "companions_manifest": "",    # "" = companions/manifest.json
+        "item_type_check": True,      # run plugin-template/tools/item_type_ids.py on out/data's itemtypes.txt
+        "notes": "",                  # player notes file shipped instead of the changelog section, {version} filled in
+        "loader_from_game": False,    # pin --game's official D2RLoader.exe in the catalog (catalog.loader_files must not be set)
     },
     "site": {
         "url": "https://files.example.com/mymod/",   # what players' downloaders read (HTTPS, ends in '/')
@@ -85,6 +121,7 @@ DEFAULTS = {
     },
     "repos": {                        # release pages
         "changelog": "CHANGELOG.md",
+        "fragments": "changelog.d",   # release/stage.py folds the *.md files here into the changelog
         "github": "your-name/your-mod",
         "github_token_env": "MODKIT_GITHUB_TOKEN",
         "github_token_file": "~/.d2r-modkit/github_token",
@@ -132,6 +169,52 @@ def load(path=None, required=False) -> dict:
     return cfg
 
 
+def check_fragments(fragments, changelog, where="config"):
+    """repos.fragments (or changelog.py's --fragments) must be a folder below the project and not the changelog's own."""
+    frag = str(fragments).replace("\\", "/")
+    parts = [x for x in frag.split("/") if x not in ("", ".")]
+    if not parts or frag.startswith("/") or ".." in parts or ":" in frag:
+        raise ConfigError(f"{where}: repos.fragments {frag!r} must be a folder below the project, like \"changelog.d\"")
+    log_dir = [x for x in str(changelog).replace("\\", "/").split("/")[:-1] if x not in ("", ".")]
+    if parts == log_dir:
+        raise ConfigError(f"{where}: repos.fragments {frag!r} is the changelog's own folder: use a folder of its own")
+
+
+PACK_NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,59}")  # the manifest allows 64; 4 left for a split's ".NNN"
+MAX_GITHUB_ASSET = 2 << 30
+
+
+def check_packs(cfg: dict, where="config"):
+    """[packs]: pack mode needs [catalog], a fallback group, named groups with path patterns and sane size limits."""
+    p = cfg["packs"]
+    if not p["fallback"]:
+        if p["groups"]:
+            raise ConfigError(f"{where}: [[packs.groups]] needs packs.fallback, the group of every file no pattern matches")
+        return
+    if not cfg["catalog"]["product_id"]:
+        raise ConfigError(f"{where}: packs.fallback (pack mode, schema 4) needs catalog.product_id")
+    names = [g.get("name") if isinstance(g, dict) else None for g in p["groups"]]
+    for n in [*names, p["fallback"]]:
+        if not isinstance(n, str) or not PACK_NAME.fullmatch(n):
+            raise ConfigError(f"{where}: pack group name {n!r} must be 1-60 of a-z 0-9 . _ - starting with a letter or digit")
+    if len(set(names)) != len(names):
+        raise ConfigError(f"{where}: [[packs.groups]] names must be unique: {names}")
+    for n in [*names, p["fallback"]]:  # a group over packs.budget splits into <name>.1, <name>.2, ...
+        base = re.fullmatch(r"(.+)\.\d+", n)
+        if base and base[1] in {*names, p["fallback"]}:
+            raise ConfigError(f"{where}: pack group name {n!r} can collide with the split parts of {base[1]!r}")
+    for g in p["groups"]:
+        if set(g) != {"name", "paths"} or not isinstance(g["paths"], list) or not g["paths"] or \
+                not all(isinstance(x, str) and x and not x.startswith("/") and "\\" not in x for x in g["paths"]):
+            raise ConfigError(f"{where}: [[packs.groups]] {g.get('name')!r} must be {{name, paths}} with a non-empty list of "
+                              "relative '/' patterns")
+    for k in ("budget", "max_archive_size"):
+        if type(p[k]) is not int or p[k] <= 0:
+            raise ConfigError(f"{where}: packs.{k} must be a positive number of bytes")
+    if p["max_archive_size"] >= MAX_GITHUB_ASSET:
+        raise ConfigError(f"{where}: packs.max_archive_size must stay below 2 GiB (GitHub's per-asset limit)")
+
+
 def validate(cfg: dict, where="config"):
     mod = cfg["mod"]
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", str(mod["folder"])):
@@ -150,11 +233,59 @@ def validate(cfg: dict, where="config"):
     inc = str(cfg["site"]["incoming"])
     if inc.startswith("/") or not inc:
         raise ConfigError(f"{where}: site.incoming must be a path relative to the site root, like \"../incoming\"")
+    pid = str(cfg["catalog"]["product_id"])
+    if pid and not re.fullmatch(r"[a-z0-9][a-z0-9._-]{0,63}", pid):
+        raise ConfigError(f"{where}: catalog.product_id {pid!r} must be 1-64 of a-z 0-9 . _ - (a machine ID, not a name)")
+    cat = cfg["catalog"]
+    if cat["feed_url"]:
+        if not str(cat["feed_url"]).startswith("https://"):
+            raise ConfigError(f"{where}: catalog.feed_url {cat['feed_url']!r} must be an https:// URL")
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+", str(cat["feed_repo"])) or not str(cat["feed_tag"]).strip():
+            raise ConfigError(f"{where}: catalog.feed_url needs catalog.feed_repo (owner/repo) and catalog.feed_tag: "
+                              "the GitHub release that holds the shared feed.json")
+        if str(cat["feed_repo"]).lower() == str(cfg["repos"]["github"]).lower():
+            raise ConfigError(f"{where}: catalog.feed_repo {cat['feed_repo']!r} is repos.github: each product release is "
+                              "made Latest, which would take Latest from that repository's own releases (for example a "
+                              "launcher's self-update); keep the feed in another repository")
+    elif cat["feed_repo"] or cat["feed_tag"]:
+        raise ConfigError(f"{where}: catalog.feed_repo and catalog.feed_tag need catalog.feed_url (the launchers' feed URL)")
+    check_loader_series(cfg, where)
+    check_packs(cfg, where)
+    check_fragments(cfg["repos"]["fragments"], cfg["repos"]["changelog"], where)
+    for p in cfg["stage"]["plugins"]:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", str(p)) or str(p).lower().endswith(".dll"):
+            raise ConfigError(f"{where}: stage.plugins entry {p!r} must be a plain plugin name without .dll")
     for pat in cfg["package"]["forbidden"]:
         try:
             re.compile(pat)
         except re.error as e:
             raise ConfigError(f"{where}: package.forbidden has a bad regular expression {pat!r}: {e}")
+
+
+SERIES_RE = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")  # canonical MAJOR.MINOR: "1.4", not "1.04" or "1.4.0"
+
+
+def check_loader_series(cfg: dict, where="config"):
+    """catalog.loader_series: unique canonical MAJOR.MINOR, and none of the exact-version pins it replaces."""
+    series = cfg["catalog"]["loader_series"]
+    if series == []:
+        return
+    if not isinstance(series, list) or not all(isinstance(s, str) and SERIES_RE.fullmatch(s) for s in series):
+        raise ConfigError(f"{where}: catalog.loader_series {series!r} must be a list of MAJOR.MINOR like [\"1.4\"]")
+    if len(set(series)) != len(series):
+        raise ConfigError(f"{where}: catalog.loader_series {series!r} lists a series twice")
+    for key, on in (("catalog.loader_versions", cfg["catalog"]["loader_versions"]),
+                    ("catalog.loader_files", cfg["catalog"]["loader_files"]),
+                    ("stage.loader_from_game", cfg["stage"]["loader_from_game"])):
+        if on:
+            raise ConfigError(f"{where}: catalog.loader_series replaces {key}: remove it (any patch of the series is "
+                              "accepted, so no exact version or loader hash is pinned)")
+
+
+def loader_label(cfg: dict) -> str:
+    """The D2RLoader a release needs, for player text: "1.4.x" per series, else [d2rloader] version."""
+    series = cfg["catalog"]["loader_series"]
+    return " or ".join(f"{s}.x" for s in series) if series else str(cfg["d2rloader"]["version"])
 
 
 def get(cfg: dict, dotted: str, default=None):

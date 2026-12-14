@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""The hdkit example on vanilla files only: the viewer on one vanilla monster, the map viewer on one vanilla map.
+"""The assetkit example on vanilla files only: the viewer on one vanilla monster, the map viewer on one vanilla map.
 
   python examples/hd-vanilla/run_example.py [--root base=<folder with data/hd/...>] [--monster mummy1]
                                             [--map act1/cathedrl/cathy3] [--dry]
 
-Run it with a python that has hdkit/requirements.txt, from the repository root, with HDKIT_CONFIG pointing at your
-hdkit.toml (examples/hd-vanilla/hdkit.toml is a template). Without --root the base game comes from CASC through the
+Run it with a python that has assetkit/requirements.txt, from the repository root, with ASSETKIT_CONFIG pointing at your
+assetkit.toml (examples/hd-vanilla/assetkit.toml is a template). Without --root the base game comes from CASC through the
 capped cache ([game] dir in the config). Every output goes to the config's work folder; nothing is written anywhere else,
-and no game is started. GPU steps wait for the GPU gate and stop if it stays busy.
+and no game is started.
 """
 import argparse
 import subprocess
@@ -18,12 +18,15 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def steps(a) -> list:
-    roots = ["--root", a.root] if a.root else []
+    roots = ["--root", a.root or "casc"]
     unit = "hd/character/enemy/%s.json" % a.monster
-    out = Path(a.out) if a.out else None
-    o = (lambda name: ["--out", str(out / name)]) if out else (lambda name: [])
+    sys.path.insert(0, str(REPO))
+    from assetkit import site
+    out = Path(a.out) if a.out else Path(site.adapter().work_root()) / "vanilla-example"
+
+    def o(name):
+        return ["--out", str(out / name)]
     return [
-        ("may the GPU run now", ["gate"]),
         ("the game camera", ["camera"]),
         ("the unit and its clips", ["ls", "clips", unit] + roots),
         ("one frame, walking, facing key 2", ["render", unit, "--mode", "wl", "--facing", "2"] + roots + o("render")),
@@ -47,7 +50,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     failed = 0
     for what, args in steps(a):
-        cmd = [sys.executable, "-m", "hdkit.view"] + args
+        cmd = [sys.executable, "-m", "assetkit.view"] + args
         print("==", what, "\n  ", " ".join(cmd), flush=True)
         if a.dry:
             continue

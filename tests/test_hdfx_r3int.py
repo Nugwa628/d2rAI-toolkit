@@ -2,7 +2,7 @@
 
 - AlphaMask.AtlasAlphaOnly (lane r3-atlasalpha) and ColorVariant (lane r3-colorvariant) share the vertex float misc.y
   (packers.MISC_Y_*, colorvariant.pack_misc_y): both on at once must give the atlas cell and the variant exponent back.
-- With a GPU (HDFX_GPU_TESTS=1, pass hdkit.gpugate first): one billboard with both features on draws the cell-local base
+- With a GPU (HDFX_GPU_TESTS=1): one billboard with both features on draws the cell-local base
   ramp (AtlasAlphaOnly) recoloured by the variant (pow(c, e) x tint).
 - A unit's own ColorVariantIndex (lane r3-unitmat) never overrides an explicit one (lane r3-colorvariant).
 - Lane r3-shapes' bone binding in the API: fx_render context {"kind": "unit"} (api.unit_bone_driver), with the game's
@@ -15,15 +15,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import colorvariant as cv, packers as pk, rspec, sim  # noqa: E402
-from hdkit.fx import render as fr  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import colorvariant as cv, packers as pk, rspec, sim  # noqa: E402
+from assetkit.fx import render as fr  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 AM = "data/hd/vfx/textures/test/am_atlas.texture"
 BASE = "data/hd/vfx/textures/test/base_ramp.texture"
@@ -78,28 +78,28 @@ class SharedMiscY(unittest.TestCase):
 
 class UnitVariantDefaults(unittest.TestCase):
     def test_explicit_index_wins(self):
-        from hdkit.view import unitvariant as uv
+        from assetkit.view import unitvariant as uv
         choice = SimpleNamespace(effect_index=141)
         self.assertEqual(uv.effect_attrs(choice, None)["ColorVariantIndex"], [141, 0, 0, 0])
         self.assertEqual(uv.effect_attrs(choice, {"ColorVariantIndex": [145, 0, 0, 0]})["ColorVariantIndex"], [145, 0, 0, 0])
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         a = fxcli.parse_attrs(None, "cold")
         self.assertEqual(uv.effect_attrs(choice, a)["ColorVariantIndex"][0], 145)
 
 
-NATIVE = (os.environ.get("HDKIT_CASC_GAME") or "/nonexistent")
+NATIVE = (os.environ.get("ASSETKIT_CASC_GAME") or "/nonexistent")
 
 
-@unittest.skipUnless(Path(NATIVE).is_dir(), "CASC data (HDKIT_CASC_GAME) absent")
+@unittest.skipUnless(Path(NATIVE).is_dir(), "CASC data (ASSETKIT_CASC_GAME) absent")
 class UnitContext(unittest.TestCase):
     def setUp(self):
         from unittest import mock
         env = {k: v for k, v in os.environ.items() }
-        env.setdefault("HDKIT_CASC_GAME", NATIVE)
+        env.setdefault("ASSETKIT_CASC_GAME", NATIVE)
         p = mock.patch.dict(os.environ, env, clear=True)
         p.start()
         self.addCleanup(p.stop)
-        from hdkit.fx import api
+        from assetkit.fx import api
         self.api = api
         self.fs = api.make_fs(["casc"])
 
@@ -130,7 +130,7 @@ class PresetSpot(unittest.TestCase):
         """mapview/hd.py preset_lights places a spot's stand-in point along the transform's +Z, as shadow.spot_from_preset
         (the game's forge spot); it used -Z before the r3 integration."""
         from unittest import mock
-        from hdkit.view.mapview import hd
+        from assetkit.view.mapview import hd
         ent = {"name": "s", "components": [
             {"type": "TransformDefinitionComponent", "position": {"x": 1.0, "y": 2.0, "z": 3.0},
              "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}, "scale": {"x": 1.0, "y": 1.0, "z": 1.0}},
@@ -153,7 +153,7 @@ class Gpu(unittest.TestCase):
     """test_hdfx_atlasalpha's 2 x 2 alpha atlas (cell 1 white) and red base ramp, TexID 1, now with a colour variant."""
 
     def _render(self, props, index=145.0):
-        from hdkit.view import gpu
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):

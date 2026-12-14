@@ -1,6 +1,6 @@
-"""The hdfx web editor (hdkit/view/web/fx*.js|html, view/fxmock.py, view/fxeditor.py): page assets, the mock's contract with
+"""The hdfx web editor (assetkit/view/web/fx*.js|html, view/fxmock.py, view/fxeditor.py): page assets, the mock's contract with
 docs/hdfx-mcp.md (answers, sessions, errors, the safety checks of the endpoints), the editor's session choreography against the
-real `hdkit.fx.api` endpoints on the synthetic fixture effects, the pure-JS logic tests (node) and the headless-Chrome checks
+real `assetkit.fx.api` endpoints on the synthetic fixture effects, the pure-JS logic tests (node) and the headless-Chrome checks
 (node + google-chrome, screenshots optional). No game files, no GPU. Browser checks are skipped when node or Chrome is absent;
 HDFX_WEB_BROWSER=0 skips them (about 40 s), HDFX_WEB_SHOTS=<folder> keeps their screenshots, CHROME=<binary> picks the browser.
 Run: python -m unittest discover -s tests -p "test_hdfx_web.py" """
@@ -20,17 +20,17 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.view import fxmock, webserve  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.view import fxmock, webserve  # noqa: E402
 
 try:
-    from hdkit.fx import api
+    from assetkit.fx import api
 except ImportError:                      # pragma: no cover
     api = None
 
-WEB = TOOLS / "hdkit" / "view" / "web"
+WEB = TOOLS / "assetkit" / "view" / "web"
 FIXTURES = TOOLS / "tests" / "fixtures" / "hdfx"
 EMBERS = fxmock.LOGICAL + "vfx_mock_embers.particles"
 NODE = shutil.which("node")
@@ -110,7 +110,7 @@ class Page(unittest.TestCase):
             self.assertEqual(r.returncode, 0, f + r.stderr)
 
     def test_editor_entry_point(self):
-        from hdkit.view import cli, fxeditor
+        from assetkit.view import cli, fxeditor
         self.assertTrue(callable(fxeditor.main))
         self.assertIn('argv[:1] == ["fx"]', Path(cli.__file__).read_text())
 
@@ -291,7 +291,7 @@ class MockEndpoints(unittest.TestCase):
         self.assertEqual((code, ct), (200, "image/png"))
         self.assertTrue(body.startswith(b"\x89PNG"))
         self.assertEqual(get(self.s.base, "/api/fx/file?path=/etc/passwd")[0], 403)
-        self.assertEqual(get(self.s.base, "/api/fx/file?path=" + f.replace("/fx_render/", "/fx_render/../../"))[0], 403)
+        self.assertEqual(get(self.s.base, "/api/fx/file?path=" + Path(f).as_posix().replace("/fx_render/", "/fx_render/../../"))[0], 403)
 
     def test_refusals(self):
         self.assertEqual(call(self.s.base, "fx_list", headers={"Host": "evil.example"})[0], 403)                 # DNS rebinding
@@ -309,7 +309,7 @@ class MockEndpoints(unittest.TestCase):
         self.assertEqual(get(self.s.base, "/api/fx/tools", headers={"Origin": "https://evil.example"})[0], 403)
 
 
-@unittest.skipIf(api is None, "hdkit.fx.api is not present")
+@unittest.skipIf(api is None, "assetkit.fx.api is not present")
 class RealEndpoints(unittest.TestCase):
     """The page's session choreography (EditQueue: first edit with its own `out`, one version per edit, a coalesced edit = undo +
     edit, undo/redo/goto, an edit refused leaves the session alone) against the real tools on the synthetic fixture effects."""
@@ -317,7 +317,7 @@ class RealEndpoints(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.env = mock.patch.dict(os.environ, {"HDKIT_FX_OUT": str(Path(self.tmp.name).resolve())})
+        self.env = mock.patch.dict(os.environ, {"ASSETKIT_FX_OUT": str(Path(self.tmp.name).resolve())})
         self.env.start()
         self.s = Serving()
         self.s.start(webserve.make_server(None, 0, None, True, True, Path(self.tmp.name) / "out", ["synth=" + str(FIXTURES)]))
@@ -358,7 +358,7 @@ class RealEndpoints(unittest.TestCase):
 
     def test_edit_session_flow(self):
         _, tools = None, json.loads(get(self.s.base, "/api/fx/tools")[2])
-        out = tools["out_root"] + "/edit/web-test-1-mesh_uber"
+        out = str(Path(tools["out_root"]) / "edit/web-test-1-mesh_uber")
         op = lambda on: {"op": "enable", "renderer": 0, "on": on}      # noqa: E731
         _, a = call(self.s.base, "fx_edit", path=self.SYNTH, ops=[op(False)], out=out)
         self.assertTrue(a["ok"], a)
@@ -382,11 +382,11 @@ class RealEndpoints(unittest.TestCase):
         text = call(self.s.base, "fx_script_read", path=self.SYNTH, script=sid)[1]["text"]
         root = json.loads(get(self.s.base, "/api/fx/tools")[2])["out_root"]
         _, a = call(self.s.base, "fx_edit", path=self.SYNTH, ops=[{"op": "enable", "renderer": 0, "on": False}], out=root + "/edit/web-t-1-x")
-        ok = call(self.s.base, "fx_script_write", path=self.SYNTH, script=sid, source=text, language="cbvm", out=root + "/edit/web-t-check")[1]
+        ok = call(self.s.base, "fx_script_write", path=self.SYNTH, script=sid, source=text, language="cbvm", out=str(Path(root) / "edit/web-t-check"))[1]
         self.assertTrue(ok["ok"], ok)
-        self.assertEqual(ok["session"]["out"], root + "/edit/web-t-check")
+        self.assertEqual(ok["session"]["out"], str(Path(root) / "edit/web-t-check"))
         self.assertEqual(call(self.s.base, "fx_session", out=a["session"]["out"])[1]["session"]["version"], 1)
-        bad = call(self.s.base, "fx_script_write", path=self.SYNTH, script=sid, source=text + "\nbogus_op r0\n", language="cbvm", out=root + "/edit/web-t-check")[1]
+        bad = call(self.s.base, "fx_script_write", path=self.SYNTH, script=sid, source=text + "\nbogus_op r0\n", language="cbvm", out=str(Path(root) / "edit/web-t-check"))[1]
         self.assertFalse(bad["ok"])
 
 
@@ -437,16 +437,16 @@ class Browser(unittest.TestCase):
         self.s = Serving()
         self.s.start(fxmock.make_server(Path(self.tmp.name) / "out", 0))
         j = run_browser("fx_web_browser.mjs", self.s.url, self.shots / "mock")
-        self.assertGreaterEqual(len(j["checks"]), 30)
+        self.assertGreaterEqual(len(j["checks"]), 30, json.dumps(j)[:3000])   # a short list: the script stopped; why is in it
         self.verdict(j)
 
-    @unittest.skipIf(api is None, "hdkit.fx.api is not present")
+    @unittest.skipIf(api is None, "assetkit.fx.api is not present")
     def test_editor_on_the_real_tools(self):
-        with mock.patch.dict(os.environ, {"HDKIT_FX_OUT": str(Path(self.tmp.name).resolve() / "out")}):
+        with mock.patch.dict(os.environ, {"ASSETKIT_FX_OUT": str(Path(self.tmp.name).resolve() / "out")}):
             self.s = Serving()
             self.s.start(webserve.make_server(None, 0, None, True, True, Path(self.tmp.name) / "out", ["synth=" + str(FIXTURES)]))
             j = run_browser("fx_web_real.mjs", self.s.url, self.shots / "real", RealEndpoints.SYNTH)
-            self.assertGreaterEqual(len(j["checks"]), 8)
+            self.assertGreaterEqual(len(j["checks"]), 8, json.dumps(j)[:3000])
             self.verdict(j)
 
 

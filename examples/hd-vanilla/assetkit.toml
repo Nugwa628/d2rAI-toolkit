@@ -1,0 +1,12 @@
+# Template config for the vanilla example. Copy it next to you and set ASSETKIT_CONFIG to the copy.
+[paths]
+work = "~/assetkit-work/example"
+
+[game]
+dir = ""            # a D2R folder (best a test copy) whose CASC storage is read on demand, e.g. "~/Games/d2r-test"
+
+[locks]
+# "D:/d2r-slots/slot-2" = "~/modkit-runs/game.lock.2"     # [game] dir = the lock a test run holds while it uses it
+
+[mod]
+d2r_extract = ""    # D2R's own extracted tables and tiles (data/global/...); default modkit's d2r-data/<build>

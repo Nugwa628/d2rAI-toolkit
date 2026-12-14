@@ -28,11 +28,14 @@ per line). The scan then checks your own sensitive words too.
 ## Before you open a pull request
 
 ```powershell
-py -3 -m unittest discover tests        # all tests pass
+py -3 -m unittest discover tests -p "test_<area>*.py"  # the tests that cover your change
 py -3 tools\check_public.py --no-history # prints OK
 py -3 -m modkit build examples\showcase  # if you touched modkit/: 0 errors
 ```
 
+- The full suite (drop `-p`) is optional and never required to open a PR. Docs-only changes need no unit tests unless
+  a test reads the changed file.
+- Open the PR as soon as these pass; CI and review run at the same time.
 - Plugin changes: build `plugin-template` with `build.ps1` without warnings.
 - New Python code gets a test in `tests/` (`unittest`, standard library only, Python 3.12+).
 - Check that every link and relative path in the docs you touched works.
@@ -42,9 +45,9 @@ py -3 -m modkit build examples\showcase  # if you touched modkit/: 0 errors
 
 - **Docs:** plain English, short sentences, tables where they help, code blocks that actually run. Put a fact in
   one place ([`knowledge/`](knowledge/README.md)) and link to it from elsewhere.
-- **Skills:** a skill in `.claude/skills/<name>/SKILL.md` has a front matter `name` and a `description` that says
+- **Skills:** a skill in `.agents/skills/<name>/SKILL.md` has a front matter `name` and a `description` that says
   *when* to use it. The body is steps the agent can follow, with links to the knowledge pages. Add new skills to the
-  table in [README.md](README.md) and to the list in [CLAUDE.md](CLAUDE.md).
+  table in [README.md](README.md) and to the list in the [d2r-toolkit skill](.agents/skills/d2r-toolkit/SKILL.md).
 - **Python:** standard library where you can, `python -m modkit ...` style CLIs, no hard-coded paths or hosts (use
   config files and placeholders like `files.example.com`).
 - **Addresses:** build-specific values go in [`knowledge/d2r-93847-addresses.md`](knowledge/d2r-93847-addresses.md)

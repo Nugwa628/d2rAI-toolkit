@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import aurastencil, sceneunits, vm  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import aurastencil, sceneunits, vm  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 
 class GameEye(unittest.TestCase):
@@ -119,7 +119,7 @@ class _R:
 
 class Prepare(unittest.TestCase):
     def test_extra_units_are_posed_placed_and_mark_the_stencil(self):
-        import hdkit.view.scene as scene
+        import assetkit.view.scene as scene
         clip = type("C", (), {"duration": 2.0})()
         u = type("U", (), {"clips": {"neutral": clip}, "root_scale": 1.0, "notes": []})()
         orig = scene.load_unit
@@ -181,7 +181,7 @@ class FromCapture(unittest.TestCase):
 
 class Cli(unittest.TestCase):
     def test_options(self):
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         a = fxcli.build_parser().parse_args(["x.particles", "--unit-mode", "nu", "--unit-wclass", "stf",
                                              "--scene-units", "s.json"])
         self.assertEqual((a.unit_mode, a.unit_wclass, a.scene_units), ("nu", "stf", "s.json"))

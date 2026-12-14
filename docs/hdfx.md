@@ -1,6 +1,6 @@
 # hdfx: D2R HD particle effects, read, simulate, draw, edit, author
 
-`hdkit.fx` (with its viewer parts in `hdkit.view`) reads, simulates, draws and edits D2R's HD particle effects, the
+`assetkit.fx` (with its viewer parts in `assetkit.view`) reads, simulates, draws and edits D2R's HD particle effects, the
 baked PopcornFX `.particles` files, and authors new ones. Start with `knowledge/hd-effects.md` for the overview and the
 commands; this page is the reference of every interface. The work was done as a coordinator plus parallel lanes
 (docs/ai-workflow.md); the lane names below (calib, r3-decal2, r5-postpass, ...) say which piece came from which lane and
@@ -11,9 +11,9 @@ mod loaded; the captures are not in this repository. Companion pages: `docs/hdfx
 
 ## Where code goes
 
-Everything lives in **`hdkit/fx/`** (a package next to `hdkit/view`). No project paths, game slots or mod names in
-`hdkit/`: they come from arguments, environment variables or `hdkit.toml` (`hdkit/site.py`).
-`hdkit.formats.hd_particles` reads the object file; `hdkit.formats.hd_cbvm` is `hdkit.fx.cbvm` under its old name.
+Everything lives in **`assetkit/fx/`** (a package next to `assetkit/view`). No project paths, game slots or mod names in
+`assetkit/`: they come from arguments, environment variables or `assetkit.toml` (`assetkit/site.py`).
+`assetkit.formats.hd_particles` reads the object file; `assetkit.formats.hd_cbvm` is `assetkit.fx.cbvm` under its old name.
 
 | Module | Lane | What |
 |-|-|-|
@@ -24,7 +24,7 @@ Everything lives in **`hdkit/fx/`** (a package next to `hdkit/view`). No project
 | `fx/vm.py` | vm | vectorised CBVM interpreter (numpy SoA), engine-call registry |
 | `fx/sim.py` | vm | runtime: effect clock, layers, spawners, particle storage, events, child layers; `Sim` below |
 | `fx/samplers.py` | samplers | curves (cubic Hermite), shapes, turbulence/vector fields, `rand`/`vrand`; ports of PopcornFX-Web (MIT, credited). Event-stream and text samplers are not here: `fx/sim.py` owns them |
-| `fx/noise.py`, `fx/noise_data.py` | vm | the script builtins `noise`, `noise3`, `fast.noise`: bit-exact fp32 ports of D2R.exe's kernels (tables dumped by `python -m hdkit.fx.noise_dump`; vm and samplers call them) |
+| `fx/noise.py`, `fx/noise_data.py` | vm | the script builtins `noise`, `noise3`, `fast.noise`: bit-exact fp32 ports of D2R.exe's kernels (tables dumped by `python -m assetkit.fx.noise_dump`; vm and samplers call them) |
 | `fx/shad.py`, `fx/shaders/` notes | shaders | `SHAD` container reader, permutation index, disassembly notes of the Uber shaders |
 | `fx/render.py`, `view/fx.wgsl` | render | packers (billboard, ribbon, mesh, light, decal) and WGSL Uber material; draws into `view/gpu.py`'s pass |
 | `view/shadow.py` | r3-shadows | the game's directional shadow slices: casters (units, world, effects with `Shadows` / `Lit.CastShadows`), receivers (bind group 1), ground gain over game shots |
@@ -46,9 +46,11 @@ Everything lives in **`hdkit/fx/`** (a package next to `hdkit/view`). No project
 | `fx/sceneunits.py` | r3-aura2 | more units in the viewer's scene (scene-units JSON: unit, `at` sub-tiles or `pos`, yaw, mode/clip, timing), the clip of a unit mode from its state machine (`mode_clip`), units read from a capture's model draws (`from_capture`) |
 | `fx/wallcast.py` | r4-firewall | Fire Wall's missiles as the game lays them (srvdofunc 24: two makers from the target, one fire per sub-tile they enter, one on the target; `layout`, `children`, `range_of` for a Range formula like the mod's `7+2*lvl`); `cast()` calls it |
 | `fx/firemakers.py` | r4-firemakers | Open-ground Molten Boulder trail, Blaze movement trail and Immolation Arrow impact disc. The cast driver resolves server sub-missiles from the tables and reuses the Fire Wall driver for stationary fires. |
+| `fx/missile_audit.py` | missile-audit | which missiles draw in legacy but not, or only in part, in HD: missing or null keys, missing or empty definitions, skill filters that drop a firing skill, clone skills with no layers of their own; can propose fixes for review (`python -m assetkit.fx.missile_audit --help`) |
+| `testing/missile_sweep.py` | missile-audit | the live layer: fires each missile in a test slot (test-only plugin `testing/plugins/missile-sweep`) and compares HD with legacy frames per owner; `missile_audit --live` merges it. Both layers: [missile-audit.md](missile-audit.md) |
 
 Tests: `tests/test_hdfx_<module>.py`, unittest, no game files needed (synthetic files or a fixture folder that is
-skipped when absent). Game files: the `HDKIT_VIEW_ROOTS` roots (`name=folder`, os.pathsep separated) or `--root casc`.
+skipped when absent). Game files: the `ASSETKIT_VIEW_ROOTS` roots (`name=folder`, os.pathsep separated) or `--root casc`.
 An extracted copy of the current game's `hd/vfx` (build 3.4.95032: 1,991 `.particles`, meshes, textures) is what the
 corpus tests read: point `HDFX_CORPUS` (and the other `HDFX_*` variables a test names) at your own extract, read only
 (root `d2r=<that folder>`); without them those tests skip. An older ~93847 tree (2,206 files; 1,480 particles differ)
@@ -116,7 +118,7 @@ SimContext(transform: 4x4 (effect → world), velocity, target, bones: callable(
            running: bool = True,    # since lane r3-aura2 the game camera vm.game_eye() (884 units towards the camera at
            collision: World | None) # el 30 / az 45; was (0, 10, 10), which put camera-pushed auras 21 px left, 15 px up);
                                     # running False: Sim.step stops the effect (a driver's stop_t, lane r3-calibfix);
-                                    # collision: hdkit.fx.collide.World of scene.intersect* (lane r3-intersect)
+                                    # collision: assetkit.fx.collide.World of scene.intersect* (lane r3-intersect)
 sim.stop()                        # the game stops the effect: effect.isRunning becomes false (added by lane vm)
 sim.ctx                           # settable between steps (fx/context.py drive())
 ```
@@ -178,17 +180,17 @@ under another type than its last write reinterprets the 32-bit lane (`vm.reinter
 only `cvt` converts values; a bool is a lane mask, true = all ones; `and`/`or`/`xor` run on raw lanes (`vm.bitwise_lanes`).
 The corpus' select idiom `and x.int, x.int, mask.int` (~18k bool and ~15k float reads as int) keeps x where the mask is set
 (Frost Nova's SmokePuff stop fade `dt * 4 & !isRunning`). `vm.NOTES` status: plain = confirmed, `game:` = confirmed kernel reading game
-state (stand-in used), `doubtful:` = none left (intersect/intersectExt: lane r3-intersect, `fx/collide.py`); `noise_float`, `fast.noise_float` and `noise_float3` are bit-exact ports of D2R.exe's kernels (`fx/noise.py`, `noise_data.py` dumped by `python -m hdkit.fx.noise_dump`).
+state (stand-in used), `doubtful:` = none left (intersect/intersectExt: lane r3-intersect, `fx/collide.py`); `noise_float`, `fast.noise_float` and `noise_float3` are bit-exact ports of D2R.exe's kernels (`fx/noise.py`, `noise_data.py` dumped by `python -m assetkit.fx.noise_dump`).
 **Collision** (lane r3-intersect, `fx/collide.py`): `scene.intersect*` query `Env.collision`, a `collide.World` (boxes,
 spheres, floor slabs, triangle meshes with D2Physics categories; `world_from_preset(fs, preset, origin)` reads a room's
 PhysicsBodyDefinitionComponents) set from the new `SimContext.collision` (default: the floor slab at `ground_z`; a
 driver passes its `.collision`). Game semantics: ray origin -> origin + direction (1 unit for the scripts' unit
 directions; the length only gates), hit = (normal, 0); `World(mode="authored")` uses the length and the real distance.
-`python -m hdkit.view fx ... --collision game|authored|none [--frame-dt S]`. Coverage no longer counts `doubtful:` calls. **Confirmed in game by lane r3-intersect2**: colliding
+`python -m assetkit.view fx ... --collision game|authored|none [--frame-dt S]`. Coverage no longer counts `doubtful:` calls. **Confirmed in game by lane r3-intersect2**: colliding
 particles rest ~1 unit above the floor (Cold Blood ice chunks middle value 1.04, barricade wall debris 0.80-1.19; authored would
 be 0.01). Frame-rate dependent: debris faster than ~1 unit per
 frame tunnels (30 fps); render with `--frame-dt` at the game's rate.
-`python -m hdkit.fx langvm <dir> [--effects N]` (`fx/vmcheck.py`): every script fx/lang decompiles is compiled back and
+`python -m assetkit.fx langvm <dir> [--effects N]` (`fx/vmcheck.py`): every script fx/lang decompiles is compiled back and
 both run in the interpreter on the same inputs (and N whole effects in Sim); stores, kills and kicks must match.
 
 Engine calls: `vm.ENGINE[name] = fn(ctx, *args) -> array`, `ctx` a `vm.CallCtx` (`.env` the runtime: `t`, `dt`, `rng`,
@@ -197,8 +199,8 @@ sampler or event; `.dst_type`); unknown calls run a stub that returns zeros and 
 `sim.stats["stub_calls"]` (the coverage report reads it). `vm.NOTES[name]` says how each call is modelled ("doubtful: ..."
 for guesses). Sampler calls dispatch to `samplers.ENGINE_CALLS[name](ctx, sampler, *args)` with the sampler object built by
 `samplers.make(kind, raw fields)` from the layer's sampler bound by the call. World units: the game's HD metres, y up (as
-`view/gr2.py`). `python -m hdkit.fx sim <file> --t 2 --json` (counts and stream statistics per layer) and
-`python -m hdkit.fx vmcov <dir> [--run]` (opcodes, implemented/doubtful calls, effects that run clean).
+`view/gr2.py`). `python -m assetkit.fx sim <file> --t 2 --json` (counts and stream statistics per layer) and
+`python -m assetkit.fx vmcov <dir> [--run]` (opcodes, implemented/doubtful calls, effects that run clean).
 
 ### Samplers API (`fx/samplers.py`)
 
@@ -258,7 +260,7 @@ else `render.GAME_EXPOSURE` 0.073125, calib r3). The Uber output is in the game'
 target is scene-linear, so it is scaled by `Post.target_scale()` = gain / the rig's exposure; PhysicalExposure effects by
 PhysicalIntensity / pi x cb10[0].x. `bg` with a rig: the shot goes back through the rig's tone curve to scene light, the
 render is added there and the sum tone-mapped (`render.hdr_over_bg`). `floor=y`: an invisible depth-only ground plane at
-height y (soft particles and depth tests see it). The capture's camera and unit placement: `hdkit.fx.calib.gamecam`
+height y (soft particles and depth tests see it). The capture's camera and unit placement: `assetkit.fx.calib.gamecam`
 (`GameView`, fx CLI `--game-view`).
 `state.layers[layer].renderer_inputs[renderer index]` = {input name: (count, n) array}; the packers read the renderer input
 names (`packers.INPUT_MAP`: `Color.Color`, `Blend.BaseUVScaleAndOffset`, ..., plus `Position`, `Scale`, `Orientation`,
@@ -349,7 +351,7 @@ Vertex format (integration r3, shared with AtlasAlphaOnly): `misc.y` = (atlas ce
 flat VOut `cv` (location 15). Uniform `xv.x` (float 256, after the mats block; the uniform block is 260 floats) =
 `Material.color_variant` (VariantContribution). Choose: CLI `--color-variant cold|145|shift:104|rand:3`,
 `--attr ColorVariantIndex=145`, `fx_render(attrs={"ColorVariantIndex": "cold"})`, MCP/web `fx_color_variants`.
-CLI: `python -m hdkit.view fx <effect> [--unit <json>] [--clip neutral] --t 1 [--frames N --dt 0.08] [--jpg]`.
+CLI: `python -m assetkit.view fx <effect> [--unit <json>] [--clip neutral] --t 1 [--frames N --dt 0.08] [--jpg]`.
 **Animated meshes, ribbon UV flags** (lane r3-animuv): `fx/animmesh.py` skins a mesh renderer with
 `Animation` on (clip = the `Animation.AnimationFile` stem inside `<its folder>/combined.animations`, model skeleton
 re-parented on `Animation.Skeleton`, root translation kept; clip time = particle age (`self.lifeRatio / self.invLife`)
@@ -388,7 +390,7 @@ bindings' bones through `context.skill`.
 those models (the `UnitPartComponent` ones, else all; entities named `*shell*` stay effect-only) as the body when the unit has no plain model part; before the unit loaded
 empty (no body, no skeleton). Units with plain parts still skip object-effect models (Fire Golem / Pain Worm shells).
 Scene JSONs: `scene.vfx_entities(doc)` lists VfxDefinitionComponent entities with their transforms (`Unit.effects`).
-Shader keywords and the blend mode come from `hdkit.fx.shad.uber_keywords(get, kind)` and `shad.blend_mode(get)`
+Shader keywords and the blend mode come from `assetkit.fx.shad.uber_keywords(get, kind)` and `shad.blend_mode(get)`
 (D2R's own rules) and the maths from `docs/hdfx-shaders.md` (order, constants, per-instance inputs).
 
 **The unit under an effect** (lane body; `view/gr2.py`, `view/scene.py`, `view/gpu.py`, `view/export_web.py`): a model's
@@ -439,7 +441,7 @@ The viewer does the same in `game_shade` when `Light.game` is set (uniform float
 block grew from 1280 to 1600 bytes, so web bundles exported before must be exported again). Stand-ins, said plainly:
 Karis's analytic fit for the split-sum LUT, the SH at the reflection direction / pi for the specular cube, no shadow
 maps, no screen AO, no specular-AA widening. Local lights go through `point_falloff` (the capture's with atten = -e).
-Make a rig: `python -m hdkit.fx.calib unitlight <draw dir> --game-view game_view.json [--clut clut.npy]
+Make a rig: `python -m assetkit.fx.calib unitlight <draw dir> --game-view game_view.json [--clut clut.npy]
 [--direct-scale S] --out rig.json` (lights to world
 axes with the capture's view, local lights within reach of the unit, positions relative to its origin); use it with
 `--rig rig.json` (Mephisto's rig from one capture used direct_scale 0.65). Rigs without `light.game`
@@ -560,7 +562,7 @@ Ground of a game shot: `L.irradiance(P, n, mask, visibility=None)` = sum dirs x 
 scene rigs keep `Light.game["direct_scale"]` 1 (no fitted stand-in). Not in the setup: shadow maps, the preset's map lights
 and object lights (pass them as `extra`), the post LUT (the captured `clut_r3.npy` is the game's for gradingLutFile
 default.dds, every act 1 vis file; `clut=` else tone `lut`). Rebuild the SH table (GPU) with
-`python -m hdkit.view.ibl --root casc --out hdkit/fx/ibl_sh.json`. Checked on Fire Bolt, Charged Bolt, Frost Nova, Mephisto
+`python -m assetkit.view.ibl --root casc --out assetkit/fx/ibl_sh.json`. Checked on Fire Bolt, Charged Bolt, Frost Nova, Mephisto
 and the cave mana shrine with one `tod=1.54`; open: no bloom
 under tone `clut` (effect sprites 20-25 % dim in added light), shadows.
 
@@ -609,8 +611,7 @@ Script) -> str` (readable, re-compilable for the opcodes it covers). Spec in `do
 Every function takes and returns JSON-able values; files are paths. Tools (names fixed; schemas in `docs/hdfx-mcp.md`):
 `fx_list(pattern, roots)`, `fx_inspect(path)`, `fx_edit(path, ops, out)`, `fx_validate(path)`, `fx_create(template|layers,
 out)`, `fx_script_read(path, script)`, `fx_script_write(path, script, source, out)`, `fx_render(path, t|clip, cam, context,
-size, format png|gif|mp4)`, `fx_export(path, mod_dir)`, `fx_coverage(pattern)`. GPU ones pass `hdkit.gpugate` first, as the
-existing `view_*` tools do. The web editor calls the same functions over `view/webserve.py` JSON endpoints. The editor page, its panels and what it needs from each lane: `docs/hdfx-web.md`.
+size, format png|gif|mp4)`, `fx_export(path, mod_dir)`, `fx_coverage(pattern)`. The web editor calls the same functions over `view/webserve.py` JSON endpoints. The editor page, its panels and what it needs from each lane: `docs/hdfx-web.md`.
 Added by lane mcp: `fx_session(out, action)` (undo/redo/history of the edit session's working copy: every edit tool writes
 a working copy, never the game file). Script ids are 1-based object numbers (as the listing prints them); errors are
 `{"ok": false, "error": {code, message, needs}}`, `needs` = the lane whose module is missing. Op payloads (incl. the `color` op:
@@ -620,7 +621,7 @@ a working copy, never the game file). Script ids are 1-based object numbers (as 
 ## 6. Context (`fx/context.py`)
 
 Two halves; the module docstring lists every convention and assumption. Tables (missiles.txt, skills.txt, overlay.txt) come
-from a folder the caller names (`Tables.from_dir`, CLI `--tables` or `HDFX_TABLES`): nothing mod-specific is in hdkit.
+from a folder the caller names (`Tables.from_dir`, CLI `--tables` or `HDFX_TABLES`): nothing mod-specific is in assetkit.
 
 **Unit colour variant** (lane r3-unitmat; `view/unitvariant.py`, `scene.Unit.variant` / `.variant_table`, `gpu.Draw.variant`,
 `shaders.wgsl` `kt_apply`): a unit JSON's `VariantDefinitionComponent` names its `<unit>_variant.json` (260 tables, 8
@@ -693,8 +694,8 @@ using them), overlay.txt rows (+ skills, states, ProgOverlay, the monster name r
 exe strings (full path, or a folder tail such as `gold/gold_large`)) and, for unused ones, `evidence` (authoring folder,
 bound copy with the same name, bound variant whose name is this one minus tokens, bound size/number sibling, raw hits).
 `FiredBy.load(json).of(path|bare name)`, `.summary(path)`; API/MCP `fx_fired_by(path, index)` (env `HDFX_FIRED_BY`);
-`fx_coverage` rows get `fired_by` when an index is set; `python -m hdkit.fx.coverage ... --fired firedby.json` adds the
-"What fires each effect" section. CLI: `python -m hdkit.fx.firedby build <data folder> --corpus <root> --exe <exe>
+`fx_coverage` rows get `fired_by` when an index is set; `python -m assetkit.fx.coverage ... --fired firedby.json` adds the
+"What fires each effect" section. CLI: `python -m assetkit.fx.firedby build <data folder> --corpus <root> --exe <exe>
 [--raw rawhits.jsonl] --out <dir>`, `show <index> <effect>`. Baked `.particles` never name another `.particles` file (no
 file-to-file edge; child layers live inside the file).
 
@@ -719,12 +720,12 @@ by name only, 0 for everything shipped; `effects_of_unit(..., tables).overlay_he
 States (`effects_of_state`) list `overlay1..4` (while active), `castoverlay`, `pgsvoverlay`, `removerlay` as overlays; monsters
 (`effects_of_monster`) their unit and `Skill1..8` (+ `Sk<n>mode`, `Sk<n>lvl`) as `effects_of_skill`. Skills list every missile / overlay column
 (`cltmissile*`, `srvmissile*`, `castoverlay`, `cltoverlaya/b`, `srvoverlay`, `tgtoverlay`, `prgoverlay`, `sumoverlay`) and
-`anim` -> unit mode. CLI: `python -m hdkit.fx context unit|missile|skill|overlay|state|monster <name> --root d2r=<data> [--tables <excel
+`anim` -> unit mode. CLI: `python -m assetkit.fx context unit|missile|skill|overlay|state|monster <name> --root d2r=<data> [--tables <excel
 folder>] [--json]` (`unit` prints `<trigger mode @time attached|free>` per binding), `context scene <map> <cell x> <cell y>`,
 `context env <vis name|path>` (screenspace effects) and `context global` (the global tables).
 
 **Overlays as the game draws them (lane r3-overlays).** Interface changes:
-- `python -m hdkit.view fx`: `--overlay auto` is the **default** (was: none). An effect under
+- `python -m assetkit.view fx`: `--overlay auto` is the **default** (was: none). An effect under
   `hd/vfx/particles/overlays/<folder>/<key>/` is placed by `hd/overlays/<folder>/<key>.json`'s entity transform
   (`view/fxplace.overlay_for`; `--overlay none` = the old origin placement). Such an effect keeps world yaw
   `fxplace.OVERLAY_WORLD_YAW` (0) whatever `--yaw` / `--facing` the unit has (`--effect-yaw` still wins): bench o1 cast the
@@ -795,7 +796,7 @@ r3-calibfix)
   (default 9) and trail drops limited to the `blaze` aura duration. For Immolation Arrow, `toward` is the assumed
   unobstructed impact target, capped by missile range. For Molten Boulder it is the heading. These previews use open
   ground and do not model obstacles, unit hits or town boundaries. Other skills default to one straight missile.
-  `skill_calc(expr, row, level)` evaluates skills.txt calcs (`lnXY`, `dmXY`, `parN`, `lvl`, min/max). Overlays start with the cast mode (`overlay_at="start"`, default since lane r5-casttiming: on 27 ms shots of Fire Bolt, Charged Bolt and Frost Nova the cast light rises with the caster's first cast pose and the missiles leave at the action frame, 0.123 s later for the bench sorceress' staff `SOSCSTF`, frame 5 at speed 416; the light then runs its own curves at 1x and is not cut at the classic overlay's end); `overlay_at="lead"` starts them `CAST_OVERLAY_LEAD_S` (0.08 s) before the action frame (lane calib5's reading with a bow's 0.28 s action frame), `"cast"` at it (fx CLI `--cast-overlay-at`). Give fx `--wclass` the caster's real weapon class: the action frame comes from its COF. A bench runner can put the launch at the cast pose seen on the shots + the action time (0.123 s for the staff), one clock for every spell. Ribbons are packed one strip per `ParentID` (`render.CHAIN`). `SkillEffects.row` = the skills.txt row. Viewer: `python -m hdkit.view fx <name>
+  `skill_calc(expr, row, level)` evaluates skills.txt calcs (`lnXY`, `dmXY`, `parN`, `lvl`, min/max). Overlays start with the cast mode (`overlay_at="start"`, default since lane r5-casttiming: on 27 ms shots of Fire Bolt, Charged Bolt and Frost Nova the cast light rises with the caster's first cast pose and the missiles leave at the action frame, 0.123 s later for the bench sorceress' staff `SOSCSTF`, frame 5 at speed 416; the light then runs its own curves at 1x and is not cut at the classic overlay's end); `overlay_at="lead"` starts them `CAST_OVERLAY_LEAD_S` (0.08 s) before the action frame (lane calib5's reading with a bow's 0.28 s action frame), `"cast"` at it (fx CLI `--cast-overlay-at`). Give fx `--wclass` the caster's real weapon class: the action frame comes from its COF. A bench runner can put the launch at the cast pose seen on the shots + the action time (0.123 s for the staff), one clock for every spell. Ribbons are packed one strip per `ParentID` (`render.CHAIN`). `SkillEffects.row` = the skills.txt row. Viewer: `python -m assetkit.view fx <name>
   --cast "<skill>" --tables <excel> --toward dx,dy [--unit <caster JSON> --wclass bow --cast-body --cast-level N
   --cast-t0 launch|mode]` (`view/fxcast.py`: every effect of every child gets its own Sim, one frame).
 - `drive(driver, make_sim, fps)` plays a driver and its children against `make_sim(effect, ctx, seed) -> sim` (`sim.ctx`,
@@ -814,8 +815,8 @@ level weights (`gain` stands in), the light directions in our axes (assumed equa
 ## 7. Calibration (`fx/calib/`)
 
 Ground truth from the game (lane calib). The game side (a test copy of the game, a harness plugin that spawns the unit,
-casts and screenshots; `testing/` and `hdkit/signoff/HARNESS.md` describe that machinery) belongs to the project that
-runs it; `hdkit.fx.calib` holds the general parts, and every path, slot and mod name comes in as an argument.
+casts and screenshots; `testing/` and `assetkit/signoff/HARNESS.md` describe that machinery) belongs to the project that
+runs it; `assetkit.fx.calib` holds the general parts, and every path, slot and mod name comes in as an argument.
 
 - **Game shots** (what a bench gives the tools): the unit pinned in a fixed HD camera, empty-view twins, full-window
   shots every few frames. `bench.json`: per shot `t` (s since the spawn), the twin of the camera, the unit's and the
@@ -823,8 +824,8 @@ runs it; `hdkit.fx.calib` holds the general parts, and every path, slot and mod 
   [[t, harness frame]]. Effects on demand through harness verbs: set a state on the player or a monster (state overlays,
   colour shift / ColorVariant: cold 11, poison 2), set a skill and cast it with a click (the client draws the cast
   overlay only for its own input; a harness `cast` shows the pose only), make a monster cast (its attack and missile).
-- **RenderDoc** (`HDKIT_RENDERDOC`): the capture layer in the game's environment only (`rdoc.game_env`), captures
-  `caps/*.rdc`. `python -m hdkit.fx.calib extract CAP --dir D [--events ..|--auto]` writes `actions.json` (all draws;
+- **RenderDoc** (`ASSETKIT_RENDERDOC`): the capture layer in the game's environment only (`rdoc.game_env`), captures
+  `caps/*.rdc`. `python -m assetkit.fx.calib extract CAP --dir D [--events ..|--auto]` writes `actions.json` (all draws;
   `--list-stencil` adds each draw's stencil and depth state) and `draws/<eid>/` (draw.json, vertex/index/push/constant
   bytes, textures, target after the draw), `decode D` turns them into `draw.npz` (arrays named in `draws.py`).
 - **Placement from a bench**: a map object's effect sits at `near.at - player - 0.5` on each axis; a killed unit's death
@@ -832,21 +833,19 @@ runs it; `hdkit.fx.calib` holds the general parts, and every path, slot and mod 
   death-timeline binding. For added light, subtract the game's effect-free floor (the p50 `added_sum` of fresh shots after
   the effect has ended, or of a bounded window such as the settled corpse before a pool appears), and mask out bodies
   with a full-frame grayscale image when measuring a pool. Missiles the harness creates directly play no client effect.
-- **Compare** (`python -m hdkit.fx.calib compare --render R.png --shot S.png --twin T.png --feet X,Y [--render-feet X,Y]`
+- **Compare** (`python -m assetkit.fx.calib compare --render R.png --shot S.png --twin T.png --feet X,Y [--render-feet X,Y]`
   or `compare.compare(...)`): effect footprint = |shot - twin|, render footprint = alpha (or render vs base render), best
   shift, IoU, added light per mask, luma, brightest colour; a panel JPG.
-- **Load test** ("save -> in-game load test"; general part `hdkit/fx/calib/loadtest.py`): the edited file is laid at its
+- **Load test** ("save -> in-game load test"; general part `assetkit/fx/calib/loadtest.py`): the edited file is laid at its
   logical path into the test copy's mod data (`mods/<mod>/<mod>.mpq/data/<logical>`, which the game reads over its CASC)
   by a pre-launch hook that runs after the run's snapshot of the game folder, so the run's restore removes it again; the
   bench runs twice (nothing laid = reference, overlay laid), the viewer renders the same file at the shots' effect ages
   (`--root edited=<folder holding <logical>> --root casc`, first root wins), and `build_pair` puts in-game edited, viewer
   edited and in-game unedited (and viewer unedited) side by side with tint numbers. **Roots matter**: edit the game's own
   file (`roots=["casc"]`); a cache of another game build (Mephisto's smoke: 104,698 bytes against the game's 83,268)
-  loads but is not what the game has. The GPU gate blocks every viewer render while any game holds its lock, so a runner
-  renders after its game runs and waits for the gate.
+  loads but is not what the game has.
 
 ## Heavy jobs
 
-Renders and long sims run under `python -m hdkit.memwatch --gb 9 -- ...` (a resident-memory cap; `prlimit --as` does not
-work for the GPU tools because the Vulkan driver reserves several GB of address space) and pass `python -m hdkit.gpugate`
-first (never override it). Licences of everything ported or read: `hdkit/THIRD_PARTY.md`.
+Renders and long sims run under `python -m assetkit.memwatch --gb 9 -- ...` (a resident-memory cap; `prlimit --as` does not
+work for the GPU tools because the Vulkan driver reserves several GB of address space). Licences of everything ported or read: `assetkit/THIRD_PARTY.md`.

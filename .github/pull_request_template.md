@@ -4,7 +4,7 @@
 
 ## How it was checked
 
-- [ ] `py -3 -m unittest discover tests` passes
+- [ ] Targeted tests for the change pass (say which), or docs-only. The full local suite is optional
 - [ ] `py -3 tools/check_public.py --no-history` prints OK (hooks installed with `py -3 tools/install_hooks.py`)
 - [ ] `py -3 -m modkit build examples/showcase` has 0 errors (if `modkit/` changed)
 - [ ] The plugin template builds without warnings (if `plugin-template/` changed)
@@ -12,7 +12,7 @@
 
 ## Docs
 
-- [ ] Knowledge, skills, CLAUDE.md and README updated where needed; links checked
+- [ ] Knowledge, skills, AGENTS.md and README updated where needed; links checked
 - [ ] Engine facts name the build and say how they were found
 
 ## Clean

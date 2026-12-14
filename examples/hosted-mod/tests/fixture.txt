@@ -1,0 +1,3 @@
+Name	Level
+zombie	1
+skeleton	2

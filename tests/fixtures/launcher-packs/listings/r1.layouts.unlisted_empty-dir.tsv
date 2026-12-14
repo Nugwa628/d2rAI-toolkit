@@ -1,0 +1,16 @@
+# r1 pack layouts (51c6e643bbbc9dd9d7e1b9a5861317a518923a670ea9aa2f686012ec74e581c9) listing, case unlisted_empty-dir. kind	size	sha256	path
+D			Synth
+D			Synth/Synth.mpq
+D			Synth/Synth.mpq/data
+D			Synth/Synth.mpq/data/global
+D			Synth/Synth.mpq/data/global/tiles
+D			Synth/Synth.mpq/data/global/tiles/act1
+D			Synth/Synth.mpq/data/global/tiles/act2
+D			Synth/Synth.mpq/data/hd
+D			Synth/Synth.mpq/data/hd/env
+D			Synth/Synth.mpq/data/hd/env/preset
+D			Synth/Synth.mpq/data/hd/env/preset/act1
+F	2048	385369419fa2522ba13fd79d925f88c9217e8fb5d71b3d4e3b2f67498851dc9d	Synth/Synth.mpq/data/global/tiles/act1/town.ds1
+F	1536	cf02eb3a089a71475499e8a8479e02eae464e3a9d7900ac89f768d5cfd9e7d52	Synth/Synth.mpq/data/global/tiles/act2/town.ds1
+F	640	a328d3d9b66ff56664449382f98f3a48637c06dd340323bb1187ee4d3f748652	Synth/Synth.mpq/data/hd/env/preset/act1/town.json
+D			Synth/d2rloader

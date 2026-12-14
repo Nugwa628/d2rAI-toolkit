@@ -1,4 +1,4 @@
-"""hdkit.fx.cull (lane r3-cull): the game's cull mode per renderer, the viewer's front face, the packers' winding, and
+"""assetkit.fx.cull (lane r3-cull): the game's cull mode per renderer, the viewer's front face, the packers' winding, and
 (with a GPU adapter, HDFX_GPU_TESTS=1) culled draws through FxRenderer. No game files needed; the capture check runs when
 calib2's Fire Bolt draws are present."""
 import os
@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import cull, packers as pk, rspec, sim  # noqa: E402
-from hdkit.fx.render import Material, SUPPORTED_FEATURES  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import cull, packers as pk, rspec, sim  # noqa: E402
+from assetkit.fx.render import Material, SUPPORTED_FEATURES  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 UBER = "vfx/materials/Diablo_Uber.pkma"
 DRAWS = Path(os.environ.get("HDFX_CULL_DRAWS") or "/nonexistent")
@@ -143,8 +143,8 @@ class Gpu(unittest.TestCase):
     camera: drawn either way."""
 
     def _render(self, props, axis2):
-        from hdkit.fx import render as fr
-        from hdkit.view import gpu
+        from assetkit.fx import render as fr
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):

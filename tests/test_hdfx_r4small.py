@@ -9,9 +9,9 @@ from pathlib import Path
 from unittest import mock
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -25,16 +25,16 @@ class WraithEmissive(unittest.TestCase):
     EmissiveIntensity 50 over KTINT r -> white bones)."""
 
     def test_shader_reads_orm_alpha(self):
-        src = (TOOLS / "hdkit" / "view" / "shaders.wgsl").read_text()
+        src = (TOOLS / "assetkit" / "view" / "shaders.wgsl").read_text()
         self.assertIn("let emask = 1.0 - orm.a;", src)
         self.assertNotIn("let emask = mask4.r;", src)
 
     def test_bone_binding_with_default_overlay(self):
         """--overlay defaults to `auto` since lane overlays; the bone binding must test the resolved overlay, or every
         --unit effect fell back to the origin (the Wraith's wing trails under the floor after the r3 merge)."""
-        src = (TOOLS / "hdkit" / "view" / "fxcli.py").read_text()
+        src = (TOOLS / "assetkit" / "view" / "fxcli.py").read_text()
         self.assertIn("drv is None and not overlay and not a.offset", src)
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         self.assertEqual(fxcli.build_parser().parse_args(["x.particles"]).overlay, "auto")
 
 
@@ -50,7 +50,7 @@ def _adapter():
 class WraithEmissiveGpu(unittest.TestCase):
     def quad(self, orm_a, emissive):
         import numpy as np
-        from hdkit.view import camera, gpu, gr2, scene
+        from assetkit.view import camera, gpu, gr2, scene
         tex = lambda px, srgb: scene.Texture("t", 0, [np.full((4, 4, 4), px, np.uint8)], srgb)   # noqa: E731
         cam = camera.OrthoCamera(k=10.0)
         r, up, w = cam.basis()

@@ -6,14 +6,14 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import context as C  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
 
 TABLES = (os.environ.get("HDFX_TABLES") or "/nonexistent")
 
@@ -80,10 +80,10 @@ class NovaRing(unittest.TestCase):
 
 
 def _casc():
-    """The game's CASC data (HDKIT_CASC_GAME, a D2R folder), or None."""
+    """The game's CASC data (ASSETKIT_CASC_GAME, a D2R folder), or None."""
     try:
-        from hdkit.view import vfs
-        if not os.environ.get("HDKIT_CASC_GAME") or not Path(TABLES).is_dir():
+        from assetkit.view import vfs
+        if not os.environ.get("ASSETKIT_CASC_GAME") or not Path(TABLES).is_dir():
             return None
         return vfs.Layered(vfs.parse_roots(["casc"]))
     except (Exception, SystemExit):  # noqa: BLE001
@@ -98,11 +98,11 @@ class CastOverlayDraws(unittest.TestCase):
     def setUpClass(cls):
         cls.fs = _casc()
         if cls.fs is None:
-            raise unittest.SkipTest("no game data (HDKIT_CASC_GAME + casc, HDFX_TABLES)")
+            raise unittest.SkipTest("no game data (ASSETKIT_CASC_GAME + casc, HDFX_TABLES)")
         cls.tb = C.Tables.from_dir(TABLES)
 
     def _overlay_particles(self, skill, overlay):
-        from hdkit.view import fxcast, fxcli
+        from assetkit.view import fxcast, fxcli
         sk = C.effects_of_skill(self.fs, skill, self.tb)
         drv = C.cast(sk, None, (0, 12))
         found = {}

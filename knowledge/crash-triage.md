@@ -113,6 +113,7 @@ Typical register stories:
 | Read of `null + small offset` right after a record getter | An id outside the table (`-1` from an unresolved name, a row number past the end): check the table the getter reads |
 | Write to address 0 right after an allocator call | The allocator returned null: a pool ran out (section 5) |
 | `BC_ASSERT` in d2rloader.log just before the crash | The assert names the file and line; the crash is its consequence |
+| A table getter reads null + offset, and `0x300a90`'s shadow slot (the getter's RSP + 8) holds 0 | dataFlag 0, an empty bank: the caller passed a flag from a null unit or a plugin global never set on that side (build 93847: [d2r-93847-addresses.md](d2r-93847-addresses.md) `0x300a90`). The getter's return address names the caller; for a DLL only the low 16 bits are fixed across runs, so match `0x?XXXX` RVAs |
 | A non-pointer like `0x8000003F0` | Stale or freed memory: an engine race, or memory your plugin moved |
 | RIP inside your plugin | Your code: build with symbols and map the offset |
 | RIP inside D2RCore | A D2RLoader hook trampoline or service: check what your plugin patched that D2RLoader also reads |
@@ -151,7 +152,7 @@ instance being built. So R15 is the new buffer, and it is null.
 "Failed to allocate from Renderer pool!" (no break without a debugger) and returns null. The caller writes through
 it.
 
-**Why null.** The pool is one fixed **12 MB TLSF arena** made once at renderer start (`0xf6efe0`, `0xc00000`
+**Why null.** The pool starts as one **12 MB TLSF arena** made once at renderer start (the size is its start size, not a hard limit: memory can be added at run time, see [engine-limits.md](engine-limits.md) "Memory") (`0xf6efe0`, `0xc00000`
 bytes, names "Renderer Pool" / "TlsfAlloctor"). A scene with many more models, missiles and overlays than vanilla
 (for example a monster that spawns several traps per attack, each with a missile and an explosion) can fill it. No table row was
 out of range.
@@ -177,6 +178,6 @@ the heap. Log the first, 100th and 10,000th fallback and show counts in the stat
 
 ## 7. Close the loop
 
-- Write the cause and the evidence (report, log lines, the instruction) in your bug list.
+- Write the cause and the evidence (report, log lines, the instruction) in the issue.
 - Add a check or a self-check that would catch it again (a build-time validator, a plugin startup check).
 - If you could not reproduce it, say so in the fix notes and say what the log will show if it comes back.

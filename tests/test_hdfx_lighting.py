@@ -1,4 +1,4 @@
-"""hdkit.fx.lighting and hdkit.view.ibl (lane hdfx-r3-lighting): one lighting setup from the game's data. No game files:
+"""assetkit.fx.lighting and assetkit.view.ibl (lane hdfx-r3-lighting): one lighting setup from the game's data. No game files:
 synthetic cubes and vis documents; the numbers the captures hold (RenderDoc, calib3 g4 / calib5 s3 / calib r3) are the
 expected values."""
 import json
@@ -9,14 +9,14 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import lighting as LG, render as R  # noqa: E402
-from hdkit.view import ibl  # noqa: E402
+from assetkit.fx import lighting as LG, render as R  # noqa: E402
+from assetkit.view import ibl  # noqa: E402
 
 # CBV 6 SH of the captures (terrain draw 15460, calib3 g4: act 1 outdoors; liquid draw 8331, calib5 s3: act 1 caves)
 CAP_OUTDOORS = [[3.6584, 3.7953, 4.0639], [4.4984, 4.6965, 5.0843], [0.9951, 0.9943, 1.0034], [1.1297, 1.1324, 1.0913],

@@ -1,9 +1,10 @@
-// New server skill "do" functions (skills.txt column srvdofunc), D2R 3.3.0 build 93847.
+// New server skill "do" functions (skills.txt column srvdofunc), D2R 3.3.0 build 93847 and any build where the
+// engine addresses below are found (SkillFunctionUses).
 //
 // How it works
 // ------------
 // When a skill's cast frame is reached, the server looks up skills.txt's `srvdofunc` value in a table of function
-// pointers (d2r::SrvDoTable, RVA 0x238ea00, 191 slots) and calls that slot as
+// pointers (d2r::sig::SrvDoTable, RVA 0x238ea00 on 93847, 191 slots) and calls that slot as
 //     int64_t fn(Game* game, Unit* caster, int32_t skillId, int32_t skillLevel)   -> non-zero = the skill ran.
 // D2R 3.3 uses slots up to 171. Slots 172-190 are empty (null pointers), so a plugin can put its own functions there.
 // In skills.txt, set `srvdofunc` of your skill to the SLOT NUMBER; that is all the data side needs:
@@ -16,10 +17,12 @@
 // function another plugin already put there. Each slot is reported in the plugin's status command.
 //
 // Adding a function: write it below with the SrvDoFn signature (noexcept, never throw, check every pointer), add a
-// row to Functions[] with a free slot (172-190), and set that number as srvdofunc in skills.txt.
+// row to Functions[] with a free slot (172-189), and set that number as srvdofunc in skills.txt. Out of slots: skill_router.h
+// shares the last slot (190) between any number of skills by skill id (skill_router::Add before the install below).
 #include "skill_functions.h"
 
 #include "d2r.h"
+#include "skill_router.h"
 
 #include <cmath>
 #include <cstdio>
@@ -30,8 +33,6 @@ namespace {
 using d2r::At;
 using d2r::Game;
 using d2r::Unit;
-
-using SrvDoFn = int64_t (*)(Game* game, Unit* unit, int32_t skillId, int32_t level) noexcept;
 
 // Example (slot 172): a fan of missiles.
 //   calc1          number of missiles (at least 1)
@@ -60,13 +61,13 @@ auto SrvDoMissileFan(Game* game, Unit* unit, int32_t skillId, int32_t level) noe
 		return 0;
 	}
 
-	const int32_t missile = At<int16_t>(skill, d2r::SkSrvMissileA);
-	if (!d2r::ValidMissile(game, missile)) {
+	const int32_t missile = At<int16_t>(skill, d2r::rva::SkSrvMissileA);
+	if (!d2r::ValidMissile(d2r::DataFlag(game), missile)) {
 		return 0;
 	}
-	int32_t count = d2r::EvalCalc(game, unit, skill, d2r::SkCalc1, skillId, level);
+	int32_t count = d2r::EvalCalc(game, unit, skill, d2r::rva::SkCalc1, skillId, level);
 	count = count < 1 ? 1 : (count > 64 ? 64 : count);  // a broken formula must not spawn thousands of missiles
-	int32_t spread = d2r::EvalCalc(game, unit, skill, d2r::SkCalc2, skillId, level);
+	int32_t spread = d2r::EvalCalc(game, unit, skill, d2r::rva::SkCalc2, skillId, level);
 	spread = spread <= 0 ? 30 : (spread > 360 ? 360 : spread);
 
 	// Aim direction, normalised to 20 subtiles so the rotated points stay precise for close targets.
@@ -108,27 +109,40 @@ struct SlotFunction {
 	SrvDoFn function;
 	const char* name;  // shown in the log and the status command
 };
+// Slot 172-189 only: 190 is the router's (skill_router::Slot)
 
 constexpr SlotFunction Functions[] = {
 	{172, SrvDoMissileFan, "missile fan"},
 	// {173, SrvDoYourSkill, "your skill"},
 };
 
-static_assert(sizeof(Functions) / sizeof(Functions[0]) <= d2r::SrvDoSlots - d2r::SrvDoFirstFree);
+static_assert(sizeof(Functions) / sizeof(Functions[0]) <= skill_router::Slot - d2r::rva::SrvDoFirstFree);
 
 }  // namespace
 
+// Every engine address the functions above and the install read: the table, the d2r::api functions they call
+// (d2r::sig entries of the same names), and RecordOffsets for the skill record and unit offsets (rva::SkCalc1, ...),
+// which are known for 93847 only. The skills part is gated on these (its `uses`).
+sigscan::Entry* const Uses[] = {&d2r::sig::SrvDoTable, &d2r::sig::GetSkillRecord, &d2r::sig::SetUnitSkillFlag,
+                                &d2r::sig::SkillTargetXY, &d2r::sig::MissileCount, &d2r::sig::EvalSkillCalc,
+                                &d2r::sig::CreateMissile, &d2r::sig::RecordOffsets};
+
+auto SkillFunctionUses() noexcept -> std::span<sigscan::Entry* const> {
+	return Uses;
+}
+
 auto InstallSkillFunctions(const D2RL::PluginContext* context, char* report, size_t reportSize) noexcept -> int {
 	static constexpr uint8_t Empty[8] = {};  // the slot must still be a null pointer
+	// skill_router::Add(MySkillId, SrvDoMySkill);  // routed skills share slot 190; add them here, before the router below
 	int installed = 0;
 	size_t used = 0;
 	if (reportSize > 0) {
 		report[0] = '\0';
 	}
 	for (const SlotFunction& f : Functions) {
-		bool ok = f.slot >= d2r::SrvDoFirstFree && f.slot < d2r::SrvDoSlots;
+		bool ok = f.slot >= d2r::rva::SrvDoFirstFree && f.slot < skill_router::Slot;
 		if (ok) {
-			const uint64_t rva = d2r::SrvDoTable + static_cast<uint64_t>(f.slot) * 8;
+			const uint64_t rva = d2r::sig::SrvDoTable.rva + static_cast<uint64_t>(f.slot) * 8;
 			ok = context->PatchWriteU64(rva, Empty, sizeof(Empty), reinterpret_cast<uint64_t>(f.function));
 		}
 		installed += ok ? 1 : 0;
@@ -138,9 +152,16 @@ auto InstallSkillFunctions(const D2RL::PluginContext* context, char* report, siz
 			used += n > 0 ? static_cast<size_t>(n) : 0;
 		}
 	}
+	if (skill_router::Count() > 0) {  // the routed skills share slot 190
+		char line[160];
+		installed += skill_router::InstallRouter(context, line, sizeof(line)) ? 1 : 0;
+		if (used < reportSize) {
+			std::snprintf(report + used, reportSize - used, "%s %s", used ? ";" : "", line);
+		}
+	}
 	return installed;
 }
 
 auto SkillFunctionCount() noexcept -> int {
-	return static_cast<int>(sizeof(Functions) / sizeof(Functions[0]));
+	return static_cast<int>(sizeof(Functions) / sizeof(Functions[0])) + (skill_router::Count() > 0 ? 1 : 0);
 }

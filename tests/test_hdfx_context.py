@@ -12,14 +12,14 @@ from contextlib import redirect_stdout
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import context as C  # noqa: E402
-from hdkit.view import vfs  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
+from assetkit.view import vfs  # noqa: E402
 
 
 def comp(t, **kw):
@@ -806,7 +806,7 @@ class TestSurveyBindings(unittest.TestCase):
 
 
 def _casc_fs():
-    if not os.environ.get("HDKIT_CASC_GAME"):
+    if not os.environ.get("ASSETKIT_CASC_GAME"):
         return None
     try:
         fs = vfs.Layered(vfs.parse_roots(["casc"]))
@@ -822,7 +822,7 @@ def _casc_fs():
 
 
 class TestRealCasc(unittest.TestCase):
-    """Mephisto and the 12 ambient files on the game's own data (HDKIT_CASC_GAME set, `--root casc`); skipped without it."""
+    """Mephisto and the 12 ambient files on the game's own data (ASSETKIT_CASC_GAME set, `--root casc`); skipped without it."""
 
     @classmethod
     def setUpClass(cls):

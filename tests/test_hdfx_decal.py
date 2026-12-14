@@ -1,14 +1,14 @@
-"""lane r3-decal: D2R's FX decal record and surface blend (hdkit/fx/decal.py). No game files needed."""
+"""lane r3-decal: D2R's FX decal record and surface blend (assetkit/fx/decal.py). No game files needed."""
 import math
 import unittest
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
-from hdkit.fx import decal as dc
+from assetkit.fx import decal as dc
 
 
 PROPS = {"Decal.DiffuseMap": "a_ALB.texture", "Decal.NormalMap": "a_NRM.texture", "Decal.OrmMap": "a_ORM.texture",
@@ -125,7 +125,7 @@ class Wgsl(unittest.TestCase):
             self.assertIn(name, src)
 
     def test_coverage_sets(self):
-        from hdkit.fx import render
+        from assetkit.fx import render
         self.assertTrue(dc.SUPPORTED_FEATURES <= render.SUPPORTED_FEATURES)
         self.assertIn("4", render.SUPPORTED_KINDS)
 

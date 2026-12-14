@@ -1,4 +1,4 @@
-"""Unit tests of hdkit/fx/firedby.py (what fires each HD particle effect: the reverse binding index), its
+"""Unit tests of assetkit/fx/firedby.py (what fires each HD particle effect: the reverse binding index), its
 `fx_fired_by` API tool and the coverage report's fired section, on a synthetic data tree (no game files).
 The last class checks a real index when HDFX_FIRED_BY names one (skipped otherwise).
 Run: python -m unittest discover -s tests -p "test_hd*.py" """
@@ -14,12 +14,12 @@ sys.path.insert(0, str(HERE.parents[0]))                # the repository root
 sys.path.insert(0, str(HERE))                           # tests/ (make_hdfx_fixtures)
 import make_hdfx_fixtures as mk  # noqa: E402
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.fx import api  # noqa: E402
-from hdkit.fx import coverage as cv  # noqa: E402
-from hdkit.fx import firedby as fb  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.fx import api  # noqa: E402
+from assetkit.fx import coverage as cv  # noqa: E402
+from assetkit.fx import firedby as fb  # noqa: E402
 
 P = "data/hd/vfx/particles/"
 

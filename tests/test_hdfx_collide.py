@@ -1,4 +1,4 @@
-"""hdkit.fx.collide: the game's scene.intersect / intersectExt (D2R.exe 0xbf18d0, 0xbf2230, 0x7e80c0; lane r3-intersect).
+"""assetkit.fx.collide: the game's scene.intersect / intersectExt (D2R.exe 0xbf18d0, 0xbf2230, 0x7e80c0; lane r3-intersect).
 
 No game files needed; the corpus test at the end runs only when the 95032 corpus root is present."""
 import json
@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import collide as C  # noqa: E402
-from hdkit.fx import vm  # noqa: E402
+from assetkit.fx import collide as C  # noqa: E402
+from assetkit.fx import vm  # noqa: E402
 
 CORPUS = Path((os.environ.get("HDFX_CORPUS") or "/nonexistent"))
 DOWN = np.array([[0.0, -1.0, 0.0]])
@@ -138,7 +138,7 @@ class Shapes(unittest.TestCase):
 
 class VmCalls(unittest.TestCase):
     def call(self, name, env, *args, dst="float4"):
-        from hdkit.fx import cbvm as cb
+        from assetkit.fx import cbvm as cb
         Cx = vm.CallCtx.__new__(vm.CallCtx)
         Cx.env, Cx.n, Cx.name, Cx.ins = env, len(args[0]), name, None
         Cx.dst_type = cb.TYPES.index(dst)
@@ -166,7 +166,7 @@ class VmCalls(unittest.TestCase):
 @unittest.skipUnless(CORPUS.is_dir(), "no corpus root")
 class CorpusEffects(unittest.TestCase):
     def test_bouncing_debris_stays_above_floor(self):
-        from hdkit.fx import sim as S
+        from assetkit.fx import sim as S
         p = CORPUS / "hd/vfx/particles/character/enemy/barricadedoor1/barricade_door_death.particles"
         if not p.is_file():
             self.skipTest("effect missing")

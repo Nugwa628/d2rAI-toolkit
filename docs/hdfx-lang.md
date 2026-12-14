@@ -1,17 +1,17 @@
 # hdfx-lang: a readable script language for D2R's particle scripts (`.hfx` → CBVM)
 
-Lane lang, 2026-11-24. Contract in `docs/hdfx.md` section 4. Code: `hdkit/fx/lang/`. CLI:
-`python -m hdkit.fx.lang compile|decompile|check ...`.
+Lane lang, 2026-11-24. Contract in `docs/hdfx.md` section 4. Code: `assetkit/fx/lang/`. CLI:
+`python -m assetkit.fx.lang compile|decompile|check ...`.
 
 D2R's `.particles` files carry every particle script (spawner, particle spawn, particle evolve) compiled for PopcornFX's
-CPU virtual machine (CBVM; `hdkit.fx.cbvm` disassembles and reassembles it, knowledge/hd-effects.md).
+CPU virtual machine (CBVM; `assetkit.fx.cbvm` disassembles and reassembles it, knowledge/hd-effects.md).
 hdfx-lang is a small HLSL-like language in the style of PopcornFX's own script language (same names: `self.*`,
 `effect.*`, `scene.*`, `rand()`, `select()`, `lerp()`, sampler methods, `.xyz1` swizzles), compiled straight to CBVM
 with the existing assembler, and decompiled from CBVM for reading. Agents write new behaviour with it; the decompiler
 turns any of the corpus's scripts into source that compiles back to a script with the same behaviour.
 
 ```
-compile(src, effect=None, base=None, bindings=None) -> hd_cbvm.Script     # hdkit.fx.lang (api: compile(src, effect=))
+compile(src, effect=None, base=None, bindings=None) -> hd_cbvm.Script     # assetkit.fx.lang (api: compile(src, effect=))
 decompile(script, bindings=None) -> str
 check(script) -> list[str]           # decompile -> compile -> same behaviour (empty = ok)
 ```

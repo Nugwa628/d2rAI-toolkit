@@ -1,5 +1,6 @@
-// Decompile functions (by RVA or address) into <dump folder>/decomp[/<program>]/<rva>.c and print where they went.
+// Decompile functions into <MODKIT_GHIDRA_OUT>[/<program>]/<rva>.c and print where they went.
 // Args: rva [rva...]   (hex, e.g. 0x3dd710; values >= the image base are taken as addresses)
+// ghidra_query.ps1 sets MODKIT_GHIDRA_OUT to <Work>/decomp; direct runs must set it explicitly.
 //@category modkit
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
@@ -13,13 +14,17 @@ public class Decompile extends GhidraScript {
     @Override
     protected void run() throws Exception {
         long base = currentProgram.getImageBase().getOffset();
-        // <dump folder>/decomp for the D2R dump (the folder the dump was imported from, MODKIT_GHIDRA_WORK by default),
-        // <dump folder>/decomp/<program> for any other program in the project
-        File outDir = new File(new File(currentProgram.getExecutablePath()).getParentFile(), "decomp");
+        String output = System.getenv("MODKIT_GHIDRA_OUT");
+        if (output == null || output.trim().isEmpty()) {
+            throw new IllegalArgumentException("Set MODKIT_GHIDRA_OUT or run through tools/ghidra_query.ps1");
+        }
+        File outDir = new File(output);
         if (!currentProgram.getName().startsWith("D2RLoader")) {
             outDir = new File(outDir, currentProgram.getName());
         }
-        outDir.mkdirs();
+        if (!outDir.isDirectory() && !outDir.mkdirs()) {
+            throw new java.io.IOException("Cannot create decompile output directory: " + outDir);
+        }
         DecompInterface di = new DecompInterface();
         di.openProgram(currentProgram);
         for (String arg : getScriptArgs()) {

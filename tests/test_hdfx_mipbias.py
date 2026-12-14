@@ -10,14 +10,14 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.fx import mipbias as mb, rspec  # noqa: E402
-from hdkit.fx.render import Material, SUPPORTED_FEATURES  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.fx import mipbias as mb, rspec  # noqa: E402
+from assetkit.fx.render import Material, SUPPORTED_FEATURES  # noqa: E402
 
 ROOT = Path((os.environ.get("HDFX_ROOT") or "/nonexistent"))
-WGSL = Path(__file__).resolve().parents[1] / "hdkit" / "view" / "fx.wgsl"
+WGSL = Path(__file__).resolve().parents[1] / "assetkit" / "view" / "fx.wgsl"
 
 # (draw resolution, cb4[6].y) of the 50 captured effect draws (visual profile: Transparency Quality 4, Anti Aliasing 3,
 # General.MipBias 0): calib r3 27583-27821, calib2 g4/g5/g7, calib3 g2 18518, calib4 g3, calib5 s3, polish rd3

@@ -13,7 +13,7 @@ body:
       label: Area
       options:
         - modkit (build / validate / install / ops)
-        - Skills or CLAUDE.md (the agent did the wrong thing)
+        - Skills or AGENTS.md (the agent did the wrong thing)
         - Knowledge base (a fact is wrong or missing)
         - Plugin template
         - Testing tools

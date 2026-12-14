@@ -1,4 +1,4 @@
-"""hdkit.fx.api (the hdfx tools), their MCP wrappers, the web JSON endpoints and the doc, on a synthetic particle file (a mesh
+"""assetkit.fx.api (the hdfx tools), their MCP wrappers, the web JSON endpoints and the doc, on a synthetic particle file (a mesh
 and a billboard renderer plus one CBVM script that writes a grey colour); no game files, no GPU. The stdio end-to-end check of
 the MCP server runs when the `mcp` package is present. Lanes that have not landed are checked as `not_implemented`; the
 render orchestration runs against fake lane modules.
@@ -17,22 +17,22 @@ from pathlib import Path
 from unittest import mock
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 from PIL import Image
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hdkit.fx import cbvm as hc  # noqa: E402
-from hdkit.formats import hd_particles as hp  # noqa: E402
+from assetkit.fx import cbvm as hc  # noqa: E402
+from assetkit.formats import hd_particles as hp  # noqa: E402
 import test_hdfx_synth as thp  # noqa: E402  (the synthetic renderer objects)
-from hdkit.fx import api  # noqa: E402
+from assetkit.fx import api  # noqa: E402
 
 try:
-    import mcp  # noqa: F401
+    import mcp.server  # noqa: F401  (the repo's own mcp/ folder also imports as "mcp")
     HAVE_MCP = True
 except ImportError:
     HAVE_MCP = False
@@ -83,7 +83,7 @@ class Base(unittest.TestCase):
         self.file.parent.mkdir(parents=True)
         self.file.write_bytes(particle_file())
         self.roots = ["g=%s" % self.root]
-        env = mock.patch.dict(os.environ, {"HDKIT_FX_OUT": str(self.d / "out")})
+        env = mock.patch.dict(os.environ, {"ASSETKIT_FX_OUT": str(self.d / "out")})
         env.start()
         self.addCleanup(env.stop)
         self.out = self.d / "out"
@@ -255,7 +255,8 @@ class Editing(Base):
         self.assertEqual((a["out"], b["version"]), (b["out"], 2))        # same source -> the same working copy
         mine = str(self.d / "mine")
         c = self.ok("fx_edit", path=LOGICAL, roots=self.roots, out=mine, ops=[{"op": "enable", "renderer": 0, "on": False}])
-        self.assertEqual((c["session"]["out"], c["session"]["version"]), (mine, 1))
+        self.assertEqual(Path(c["session"]["out"]), Path(mine).resolve())
+        self.assertEqual(c["session"]["version"], 1)
         other = self.d / "other.particles"
         other.write_bytes(particle_file())
         e = self.err("fx_edit", "bad_args", path=str(other), out=mine, ops=[{"op": "enable", "renderer": 0, "on": False}])
@@ -324,6 +325,25 @@ class Creating(Base):
 
 
 class Exporting(Base):
+    def test_configured_game_is_read_only_without_a_requested_root(self):
+        game = self.d / "protected-game"
+        game.mkdir()
+        src = self.d / "standalone.particles"
+        src.write_bytes(particle_file())
+        with mock.patch.dict(os.environ, {"ASSETKIT_CASC_GAME": str(game)}):
+            self.err("fx_export", "bad_args", path=str(src), mod_dir=str(game), logical=LOGICAL)
+            self.err("fx_edit", "bad_args", path=str(src), out=str(game / "edit"), ops=[])
+        self.assertEqual(list(game.iterdir()), [])
+
+    def test_export_to_project_with_separate_builtin_data(self):
+        project = self.d / "project"
+        built = project / "out" / "data"
+        built.mkdir(parents=True)
+        self.ok("fx_export", path=str(self.file), mod_dir=str(project), logical=LOGICAL,
+                roots=[f"mod={built}", *self.roots])
+        self.assertEqual((project / "data" / LOGICAL).read_bytes(), self.file.read_bytes())
+        self.assertEqual(list(built.iterdir()), [])
+
     def test_export(self):
         out = self.ok("fx_edit", path=LOGICAL, roots=self.roots, ops=[{"op": "enable", "renderer": 0, "on": False}]
                       )["session"]["out"]
@@ -427,7 +447,7 @@ class FakeLanes(Base):
                 "render": mock.Mock(FxRenderer=Fxr, camera_from_spec=lambda spec, size, st: calls.append(("cam", spec)) or "cam",
                                     spec=["FxRenderer", "camera_from_spec"])}
         real = api.lane
-        for target, new in ((api, {"lane": lambda n: mods[n] if n in mods else real(n), "gate": lambda w=0.0: None,
+        for target, new in ((api, {"lane": lambda n: mods[n] if n in mods else real(n),
                                    "gpu_renderer": lambda: "gpu", "_unit": lambda fs, spec: FakeUnit()}),):
             for k, v in new.items():
                 p = mock.patch.object(target, k, v)
@@ -479,12 +499,6 @@ class FakeLanes(Base):
         self.err("fx_render", "bad_args", path=LOGICAL, roots=self.roots, clip={"t0": 3, "t1": 1})
         self.err("fx_render", "bad_args", path=LOGICAL, roots=self.roots, bg="red")
 
-    def test_gpu_gate_refuses(self):
-        refusal = {"ok": False, "refused": True, "why": "lock held: game.lock.2"}
-        with mock.patch.object(api, "gate", lambda w=0.0: refusal):
-            r = api.call("fx_render", path=LOGICAL, roots=self.roots)
-        self.assertEqual((r["refused"], r["why"]), (True, "lock held: game.lock.2"))
-        self.assertNotIn(("fxr", "gpu"), self.calls)                     # no GPU device was asked for
 
 
 class Seams(Base):
@@ -523,7 +537,7 @@ class Seams(Base):
 class WebEndpoints(Base):
     def setUp(self):
         super().setUp()
-        from hdkit.view import webserve
+        from assetkit.view import webserve
         self.web = webserve
         self.srv = webserve.make_server(None, 0, fx=True, fx_out=str(self.out), fx_roots=self.roots)
         t = threading.Thread(target=self.srv.serve_forever, daemon=True)
@@ -600,7 +614,7 @@ class WebEndpoints(Base):
 class McpWrappers(Base):
     def setUp(self):
         super().setUp()
-        from hdkit.view import mcp_server
+        from assetkit.view import mcp_server
         self.m = mcp_server
         self.srv = mcp_server.build()
 
@@ -623,11 +637,11 @@ class McpWrappers(Base):
         r, _ = self.call("fx_edit", {"path": LOGICAL, "roots": self.roots, "ops": [{"op": "zap"}]})
         self.assertEqual((r["ok"], r["error"]["code"]), (False, "edit_failed"))
         r, imgs = self.call("fx_render", {"path": LOGICAL, "roots": self.roots})
-        if r["ok"]:                     # renderer merged and the gate free: a picture comes back (at most one inline)
+        if r["ok"]:                     # renderer merged: a picture comes back (at most one inline)
             self.assertLessEqual(len(imgs), 1)
-        else:                           # gate busy, no GPU, or a lane missing
+        else:                           # no GPU, or a lane missing
             self.assertEqual(imgs, [])
-            self.assertTrue(r.get("refused") or r["error"]["code"] in ("not_implemented", "render_failed"), r)
+            self.assertIn(r["error"]["code"], ("not_implemented", "render_failed"), r)
 
     def test_render_shares_the_gpu_device(self):
         self.assertIs(api.GPU_PROVIDER, self.m._gpu_renderer)
@@ -638,8 +652,8 @@ class McpStdio(Base):
     def test_end_to_end(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
-        env = {**os.environ, "HDKIT_VIEW_ROOTS": self.roots[0], "HDKIT_FX_OUT": str(self.out), "PYTHONPATH": str(TOOLS)}
-        params = StdioServerParameters(command=sys.executable, args=["-m", "hdkit.view.mcp_server"], cwd=str(TOOLS), env=env)
+        env = {**os.environ, "ASSETKIT_VIEW_ROOTS": self.roots[0], "ASSETKIT_FX_OUT": str(self.out), "PYTHONPATH": str(TOOLS)}
+        params = StdioServerParameters(command=sys.executable, args=["-m", "assetkit.view.mcp_server"], cwd=str(TOOLS), env=env)
 
         async def run():
             async with stdio_client(params) as (rd, wr):
@@ -647,7 +661,7 @@ class McpStdio(Base):
                     await s.initialize()
                     names = {t.name for t in (await s.list_tools()).tools}
                     jr = lambda res: json.loads(res.content[0].text)  # noqa: E731
-                    lst = jr(await s.call_tool("fx_list", {"pattern": "fx_test"}))      # roots from HDKIT_VIEW_ROOTS
+                    lst = jr(await s.call_tool("fx_list", {"pattern": "fx_test"}))      # roots from ASSETKIT_VIEW_ROOTS
                     ed = jr(await s.call_tool("fx_edit", {"path": LOGICAL, "ops": [
                         {"op": "enable", "renderer": "mesh", "on": False}, {"op": "color", "stream": "Color", "rgba": [1, 0, 0]}]}))
                     out = ed["session"]["out"]

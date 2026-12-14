@@ -5,15 +5,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import context as C  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
 
 FEET = (100.0, 150.0)
 
@@ -50,7 +50,7 @@ class OverlayStart(unittest.TestCase):
         self.assertAlmostEqual(5 * tick, 0.123, places=3)
 
     def test_fx_cli_default(self):
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         src = Path(fxcli.__file__).read_text()
         self.assertIn('("lead", "cast", "start"), default="start"', src)
 

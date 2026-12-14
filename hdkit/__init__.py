@@ -1,22 +1,53 @@
-"""hdkit: a general library for D2R's HD art (models, skeletons, clips, textures, cards, maps) and its offline rendering.
+"""Deprecated old name of `assetkit`, kept for one release and removed the release after (docs/assetkit.md).
 
-The package holds code only: no game art, no mod-specific rules. Paths to game files come from the caller (a list of local
-roots, see `hdkit.view.vfs`) or from the config file read by `hdkit.site` (hdkit.toml, see hdkit/hdkit.example.toml).
-A project can replace the site rules with its own module `hdkit_site` on sys.path.
-
-  hdkit.site      the config: work folder, art store, game folder for CASC reads, lock files, the mod's folders
-  hdkit.gpugate   may a GPU job run now: lock files and GPU and CPU load (Windows counters, Linux amdgpu sysfs and load)
-  hdkit.memwatch  run a command under a resident-memory cap (`python -m hdkit.memwatch --gb 9 -- ...`; Linux)
-  hdkit.store     the content-addressed art store for large outputs
-  hdkit.formats   D2R file formats: GR2 models and clips, glTF, textures, the model index, DCC, COF, particles
-  hdkit.view      the offline viewer and renderer (`python -m hdkit.view ...`), the map viewer (`... map ...`), the browser
-                  pages and the MCP server
-  hdkit.fx        D2R's HD particle effects (`.particles`): read, simulate, draw, edit, author (`python -m hdkit.fx ...`,
-                  `python -m hdkit.view fx ...`; knowledge/hd-effects.md, docs/hdfx.md)
-  hdkit.maps      classic maps in HD: mod data overlays and minimap (automap) rows (`python -m hdkit.maps ...`)
-  hdkit.signoff   the in-game sign-off of a 3D unit against the viewer (`python -m hdkit.signoff ...`); its game half
-                  goes through a backend and a seat hook (hdkit/signoff/backend.py, HARNESS.md)
-  hdkit.sprite3d  the fitting camera, the no-GPU renderer, the rig carry and the frame upscale the 3D routes share
-  hdkit.monster3d the sprite-to-3D monster scripts (`python -m hdkit.monster3d <script> --monster <monster.json>`,
-                  docs/monster-sprite-to-3d.md)
+`import hdkit`, `import hdkit.x.y` and `from hdkit.x import y` give the very module objects of `assetkit` (not copies),
+and `python -m hdkit.<package>` runs that package's `assetkit` __main__. Each first import warns (DeprecationWarning).
 """
+import importlib
+import importlib.abc
+import importlib.util
+import sys
+import warnings
+
+import assetkit
+
+OLD, NEW = "hdkit", "assetkit"
+
+
+class _Alias(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+    """hdkit.x.y -> the module assetkit.x.y itself; hdkit.x.__main__ -> assetkit's file, so `python -m` runs it."""
+
+    def find_spec(self, name, path=None, target=None):
+        if not name.startswith(OLD + "."):
+            return None
+        real = importlib.util.find_spec(NEW + name[len(OLD):])
+        if real is None:
+            return None
+        if name.endswith(".__main__"):
+            return importlib.util.spec_from_file_location(name, real.origin)
+        spec = importlib.util.spec_from_loader(name, self, origin=real.origin,
+                                               is_package=real.submodule_search_locations is not None)
+        if spec.submodule_search_locations is not None:
+            spec.submodule_search_locations = list(real.submodule_search_locations)
+        spec.loader_state = {"name": real.name}
+        return spec
+
+    def create_module(self, spec):
+        mod = importlib.import_module(spec.loader_state["name"])
+        spec.loader_state["spec"] = mod.__spec__      # the import machinery sets __spec__ to the alias spec next
+        return mod
+
+    def exec_module(self, module):
+        module.__spec__ = module.__spec__.loader_state["spec"]     # keep assetkit's own spec (origin, reload, resources)
+
+    def get_code(self, name):
+        """`python -m hdkit.<plain module>`: runpy runs assetkit's code as __main__."""
+        real = importlib.util.find_spec(NEW + name[len(OLD):])
+        return real.loader.get_code(real.name)
+
+
+warnings.warn("the package hdkit is deprecated, use assetkit (hdkit is removed the release after the rename)",
+              DeprecationWarning, stacklevel=2)
+if not any(isinstance(f, _Alias) for f in sys.meta_path):
+    sys.meta_path.insert(0, _Alias())
+sys.modules[OLD] = assetkit

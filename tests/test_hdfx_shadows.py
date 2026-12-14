@@ -1,23 +1,23 @@
-"""hdkit.view.shadow: D2R's directional shadow slices, casters, receivers, coverage (lane hdfx-r3-shadows).
+"""assetkit.view.shadow: D2R's directional shadow slices, casters, receivers, coverage (lane hdfx-r3-shadows).
 
 CPU tests need no game files; the corpus test skips without the 95032 tree; the GPU test runs with HDFX_GPU_TESTS=1
-and a free hdkit GPU gate (it skips otherwise)."""
+(it skips otherwise)."""
 import os
 import sys
 import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from hdkit.view import shadow  # noqa: E402
-from hdkit.view.gpu import Light  # noqa: E402
+from assetkit.view import shadow  # noqa: E402
+from assetkit.view.gpu import Light  # noqa: E402
 
 CORPUS = Path(os.environ.get("HDFX_CORPUS") or "/nonexistent")
 # calib r3 (rig_meph_r3.json): the moon (shadow index 0), the player key light (1), the fill (none)
@@ -113,7 +113,7 @@ class TestCasters(unittest.TestCase):
 
     @unittest.skipUnless(CORPUS.is_dir(), "no 95032 corpus")
     def test_corpus(self):
-        from hdkit.fx import rspec
+        from assetkit.fx import rspec
         f = CORPUS / "hd/vfx/particles/missiles/rock_small/duriel_rock_small.particles"
         e = rspec.load(f.read_bytes())
         self.assertTrue(all(shadow.caster_threshold(r) == 0.5 for r in e.renderers if r.kind == "mesh"))
@@ -126,7 +126,7 @@ class TestCasters(unittest.TestCase):
 class TestShaders(unittest.TestCase):
     def test_stubs_patched(self):
         for name in ("shaders.wgsl", "fx.wgsl"):
-            src = (TOOLS / "hdkit" / "view" / name).read_text("utf-8")
+            src = (TOOLS / "assetkit" / "view" / name).read_text("utf-8")
             self.assertIn("// @shadow-stub-begin", src)            # the browser page keeps the no-shadow stubs
             self.assertNotIn("@group(1)", src)
             out = shadow.patch(src)
@@ -138,7 +138,7 @@ class TestShaders(unittest.TestCase):
 
     def test_game_composition(self):
         """ps_models_p: the directional loop multiplies light k by shd_light(k) and the direct sum by G (sg)."""
-        src = (TOOLS / "hdkit" / "view" / "shaders.wgsl").read_text("utf-8")
+        src = (TOOLS / "assetkit" / "view" / "shaders.wgsl").read_text("utf-8")
         self.assertIn("shd_light(k, wpos, n, sg)", src)
         self.assertIn("direct * (u.g2.w * sg)", src)
 
@@ -168,7 +168,7 @@ class TestGround(unittest.TestCase):
 
 class TestCoverage(unittest.TestCase):
     def test_supported(self):
-        from hdkit.fx import coverage, render
+        from assetkit.fx import coverage, render
         for f in ("Shadows", "Lit.CastShadows"):
             self.assertIn(f, render.SUPPORTED_FEATURES)
             self.assertIn(f, coverage.SUPPORTED_RENDER_FEATURES)
@@ -176,22 +176,16 @@ class TestCoverage(unittest.TestCase):
 
 def _gpu_free():
     import os
-    if os.environ.get("HDFX_GPU_TESTS") != "1":
-        return False
-    try:
-        from hdkit import gpugate
-        return gpugate.check().free
-    except Exception:  # noqa: BLE001
-        return False
+    return os.environ.get("HDFX_GPU_TESTS") == "1"
 
 
-@unittest.skipUnless(_gpu_free(), "GPU tests: set HDFX_GPU_TESTS=1 (and a free GPU gate)")
+@unittest.skipUnless(_gpu_free(), "GPU tests: set HDFX_GPU_TESTS=1")
 class TestGpu(unittest.TestCase):
     def test_box_shadow(self):
         """A box over a ground quad: the ground behind the box (away from the key light) is darker with shadows on, the
         ground on the light's side is not, and the receivers read 'off' again afterwards."""
-        from hdkit.view import camera, gpu as G
-        from hdkit.view.fxcli import ground_draw
+        from assetkit.view import camera, gpu as G
+        from assetkit.view.fxcli import ground_draw
         R = G.Renderer(msaa=4)                 # render_rect always resolves MSAA
         cam = camera.OrthoCamera(30, 45, 8.0)
         g = ground_draw(R, "#808080", 40.0)

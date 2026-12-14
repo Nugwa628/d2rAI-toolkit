@@ -1,0 +1,129 @@
+{
+  "schema_version": 4,
+  "product_id": "synth",
+  "release_id": "synth-1.0.0",
+  "display_version": "1.0.0",
+  "release_date": "2026-12-01",
+  "status": "alpha",
+  "release_notes": "Synthetic fixture release 1.0.0. Not a real release.",
+  "min_launcher_version": "0.1.0",
+  "install_root": "mods/Synth",
+  "packs": [],
+  "files": [
+    {
+      "path": "Synth.mpq/modinfo.json",
+      "size": 61,
+      "sha256": "12e703bcca87d1087ad9a4f5fff6a3ffe3c0c05b288b638cb19a04332533cae4",
+      "ownership": "managed",
+      "pack": 3
+    },
+    {
+      "path": "Synth.mpq/data/local/lng/strings/empty.json",
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "ownership": "managed",
+      "pack": 3
+    },
+    {
+      "path": "d2rloader/plugins/synth-core.dll",
+      "size": 4096,
+      "sha256": "f865898e55e5fcc201b39068c6b558a64fcfa0682089aa519bc59aa0de490fbb",
+      "ownership": "managed",
+      "pack": 3
+    },
+    {
+      "path": "d2rloader/config/d2rloader.toml",
+      "size": 256,
+      "sha256": "22d08806747c083139b3e9d7b7d8aa5163d300a24d2c45764ef4f598d7e9fc42",
+      "ownership": "shipped_default",
+      "pack": 3
+    },
+    {
+      "path": "Synth.mpq/data/global/tiles/act1/town.ds1",
+      "size": 2048,
+      "sha256": "385369419fa2522ba13fd79d925f88c9217e8fb5d71b3d4e3b2f67498851dc9d",
+      "ownership": "managed",
+      "pack": 4
+    },
+    {
+      "path": "Synth.mpq/data/global/tiles/act2/town.ds1",
+      "size": 1536,
+      "sha256": "cf02eb3a089a71475499e8a8479e02eae464e3a9d7900ac89f768d5cfd9e7d52",
+      "ownership": "managed",
+      "pack": 4
+    },
+    {
+      "path": "Synth.mpq/data/hd/env/preset/act1/town.json",
+      "size": 640,
+      "sha256": "a328d3d9b66ff56664449382f98f3a48637c06dd340323bb1187ee4d3f748652",
+      "ownership": "managed",
+      "pack": 4
+    },
+    {
+      "path": "Synth.mpq/data/hd/env/act1/town.texture",
+      "size": 65536,
+      "sha256": "93914bcffa8d880e49704aba29977e3c94c6a7aaa688df042e16333d34737777",
+      "ownership": "managed",
+      "pack": 0
+    },
+    {
+      "path": "Synth.mpq/data/hd/env/act1/town.model",
+      "size": 16384,
+      "sha256": "7f98bb10b3766f4a8e0620d7433444b52269df8a299b9a62b6b3f16784a07b66",
+      "ownership": "managed",
+      "pack": 0
+    },
+    {
+      "path": "Synth.mpq/data/hd/env/act2/town.texture",
+      "size": 49152,
+      "sha256": "2d9af792a7d54906a2d6b8dec5f20d860645969cb32c280235181fb055e4a3bb",
+      "ownership": "managed",
+      "pack": 1
+    },
+    {
+      "path": "Synth.mpq/data/hd/env/shared/rock.texture",
+      "size": 32768,
+      "sha256": "40ff461c28bad9b5645336dbe661a3f281547341d5fa7eb37f50ffff6086db17",
+      "ownership": "managed",
+      "pack": 2
+    }
+  ],
+  "empty_dirs": [
+    "d2rloader/patches"
+  ],
+  "compatibility": {
+    "game_builds": [
+      {
+        "build": "fixture-build-1",
+        "platform": "windows_x64",
+        "executable": "D2R.exe",
+        "size": 41943040,
+        "sha256": "9095bdb859308b62acf04036ffd4adfe366d7f737d276eb6c46ae434f3816c9b"
+      }
+    ],
+    "loader_versions": [
+      "1.3.1-beta"
+    ],
+    "loader_builds": [
+      {
+        "version": "1.3.1-beta",
+        "file": "D2RLoader.exe",
+        "size": 23331160,
+        "sha256": "93021dad48533bcfca8a95c69a0cc00cdb9008a3ce6ceba1d04c7aca71985a10"
+      }
+    ],
+    "required_settings": [
+      {
+        "file": "d2rloader/config/d2rloader.toml",
+        "key": "d2rcore.save_format.mode",
+        "value": "extended"
+      }
+    ]
+  },
+  "saves": {
+    "folder": "Synth",
+    "save_breaking": false,
+    "incompatibility_notice": null,
+    "loader_save_format": null
+  }
+}

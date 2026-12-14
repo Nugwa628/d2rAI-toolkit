@@ -1,19 +1,19 @@
 """Lane mats: the other D2R materials (docs/hdfx-shaders.md 8-12). Material classes and keywords (fx/shad.py), the
 packers' liquid inputs and normal bending, Material.of for Smoke / lit Uber / Liquid / default mesh / standard / stencil,
-the uniforms block, the coverage sets, and (GPU gate free) one render per new fragment entry. No game files needed."""
+the uniforms block, the coverage sets, and (HDFX_GPU_TESTS=1) one render per new fragment entry. No game files needed."""
 import sys
 import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import coverage as cv, packers as pk, render as fr, rspec, shad, sim  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import coverage as cv, packers as pk, render as fr, rspec, shad, sim  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 M = "vfx/materials/%s.pkma"
 
@@ -135,7 +135,7 @@ class Materials(unittest.TestCase):
         self.assertEqual(fr.headlight((0.5, 0.1)), (0.5, 0.1))
 
     def test_uniform_block(self):
-        from hdkit.view import gpu
+        from assetkit.view import gpu
         m = fr.Material.of(spec("billboard", M % "Diablo_Liquid", {"Transparent": True, "Transparent.Type": 2,
                                                                     "NormalWrap": True, "NormalWrap.WrapFactor": 0.25}))
         d = fr.FxDraw("billboard", 0, "L", m, np.zeros((6, pk.FLOATS), np.float32))
@@ -160,20 +160,17 @@ class Coverage(unittest.TestCase):
 
 
 def _gpu_free() -> bool:
-    try:
-        from hdkit import gpugate
-        return bool(gpugate.check().free)
-    except Exception:  # noqa: BLE001
-        return False
+    import os
+    return os.environ.get("HDFX_GPU_TESTS") == "1"
 
 
-@unittest.skipUnless(_gpu_free(), "GPU gate busy or no adapter")
+@unittest.skipUnless(_gpu_free(), "GPU tests: set HDFX_GPU_TESTS=1")
 class Gpu(unittest.TestCase):
     """One draw per new entry point over a ground quad: each must compile and put something on screen."""
 
     @classmethod
     def setUpClass(cls):
-        from hdkit.view import gpu
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):

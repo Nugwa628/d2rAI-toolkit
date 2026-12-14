@@ -1,11 +1,11 @@
 {
   "mcpServers": {
-    "hdkit-view": {
-      "command": "/path/to/venv/bin/python",
-      "args": ["/path/to/d2rAI-toolkit/mcp/hdkit_view_server.py"],
+    "assetkit-view": {
+      "command": "C:/path/to/d2rAI-toolkit/.venv-hd/Scripts/python.exe",
+      "args": ["C:/path/to/d2rAI-toolkit/mcp/assetkit_view_server.py"],
       "env": {
-        "HDKIT_CONFIG": "/path/to/your/hdkit.toml",
-        "HDKIT_VIEW_ROOTS": "mod=/path/to/your-mod/out/data:casc"
+        "ASSETKIT_CONFIG": "C:/path/to/your/assetkit.toml",
+        "ASSETKIT_VIEW_ROOTS": "mod=C:/path/to/your-mod/out/data;casc"
       }
     }
   }

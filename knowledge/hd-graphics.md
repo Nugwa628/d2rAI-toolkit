@@ -5,7 +5,7 @@ files are needed even in HD. A mod overrides any file by shipping the same path 
 
 Classic art carried into HD has its own pages: maps and the minimap in [hd-maps.md](hd-maps.md), monsters (sprite cards,
 facing, 3D models) in [hd-monsters.md](hd-monsters.md), the offline viewer, its calibration and the in-game sign-off in
-[hd-viewer.md](hd-viewer.md). The tools are the `hdkit/` package; the skill is `.claude/skills/d2r-hd`.
+[hd-viewer.md](hd-viewer.md). The tools are the `assetkit/` package; the skill is `.agents/skills/d2r-hd`.
 
 ## `.sprite` (SpA1) format
 
@@ -50,11 +50,19 @@ Maps under `data/hd/items/` (JSON arrays of one-key objects):
 | `uniques.json` | uniqueitems `index` lowercased, spaces and hyphens -> `_`, apostrophes dropped (`Buriza-Do Kyanon` -> `buriza_do_kyanon`) | `{ "normal": ..., "uber": ..., "ultra": ... }` (picture per base tier) |
 | `sets.json` | setitems `index`, same normalisation | same as uniques |
 
+**A unique's own art needs a non-blank `invfile`** (build 93847): with it blank the game shows the base item's picture and ignores `uniques.json`. All 143 stock uniques with their own art set it; the base item's `invfile` is enough.
+
 **Every item code, unique and set item needs an entry pointing at an existing sprite.** A missing one makes the
 client request `data/hd/global/ui/items/<table>/[default_unit]` every frame (blz-log spam) and then crash (vendor
 screen, Item Spawner: access violation at D2R+0x29538e). Entries for uniques/sets the mod removed must go too (a
 dangling entry for a removed unique crashed the Item Spawner). Stopgap: map new items to a D2R picture of the same type until art
 exists.
+
+Three more `items.json` facts (D2R 3.3, build 93847; taken from the classic-import item code's findings, the draw behaviour was not re-measured against a live client here, so treat them as **unverified** until a lane confirms them in game):
+
+- **D2R's own key is the first 3 characters of the code, plus a space; D2RLoader 1.4.x keeps all 4.** The loader `0x6635a0` writes a space (0x20) at byte 3 of the key (`0x663a14`, patch address `0x6639f9`), while the picture lookup `0x662fb0` compares the whole code dword (+0x80). A 4-character code therefore never finds its entry (no picture), and its entry overwrites the one of its 3-character prefix. Evidence: read from the code in Ghidra, build 93847; an earlier note here said "bit 0x20 in the 4th byte", which the loader does not do. Without the loader, use 3-character codes. With D2RLoader 1.4.x, 4-character codes keep their own entries, and `cheat spawn` reads them too (from the loader's 1.4.0 changelog and a port that runs on it; not re-measured here).
+- **An asset is looked up only in the item's own table folder** (`weapon`, `armor` or `misc` under `global/ui/items/` and `items/`). A picture borrowed from an item of another table (for example a misc item showing a weapon's sprite) must be copied into the borrowing table's folder first, sprites and unit file both.
+- **A dropped item is drawn from the asset's unit file `data/hd/items/<folder>/<asset>.json`.** An asset with only a `.sprite` shows in the inventory but the item is invisible on the ground. A new picture needs a unit file too: copy the one of the D2R asset it stands in for.
 
 ## Skill icons
 
@@ -79,6 +87,8 @@ Skill tree backgrounds: `Spells\Skill_Trees\<Xx>Skilltree` (`skillBackgroundFile
 | Reference | layout `"filename": "PANEL\\x\\y"` = `data/hd/global/ui/panel/x/y.sprite` (case-insensitive) |
 | From classic 512 x 704 art | scale x 2.2695 across, x 2.1406 down |
 | Examples | `PANEL\\Inventory\\Classic_Background`, `PANEL\\Inventory\\Background`, `PANEL\\Horadric_Cube\\HoradricCube_BG`, `PANEL\\Stash\\StashPanel_BG_Personal` / `_Shared` |
+| Blank background | `PANEL\\panel_bg`: frame and header only. The Add Sockets and Cube backgrounds have their slots baked in |
+| Stock pieces for new panels | `PANEL\\Inventory\\Inventory_Paperdoll_Weapon` (197 x 392, an empty 2x4 slot), `Lobby\\Final\\LobbyArrowLargeR` (94 x 108, 4 frames; an `ImageWidget` takes `"scale"` in its rect) |
 
 Panel art may hold things D2R draws itself elsewhere (a gold box where D2R's stash tabs go): cut and move them in
 the sprite build step. See [ui-layouts.md](ui-layouts.md).
@@ -86,7 +96,8 @@ the sprite build step. See [ui-layouts.md](ui-layouts.md).
 ## Missiles
 
 - `data/hd/missiles/missiles.json`: one object, `"dependencies": {...}` first, then **missile name (lowercased) ->
-  model name**; models are `data/hd/missiles/<model>.json` (+ particles/textures).
+  model name** (no vanilla missile name has a capital, so whether D2R lower-cases a mod's `ZharBolts` before the
+  case-sensitive lookup is unproven: write both spellings); models are `data/hd/missiles/<model>.json` (+ particles/textures).
 - `CelFile` in missiles.txt is used **only by the classic renderer**.
 - A missile missing from the map is **invisible in HD** (it still works). Map new missiles to a D2R model with a
   similar look; `"null"` for invisible ones. A good automatic stopgap: the model D2R uses for a vanilla missile with
@@ -121,6 +132,9 @@ the sprite build step. See [ui-layouts.md](ui-layouts.md).
   (+ DCC), **used even in HD for timing**; and `data/hd/character/monsters.json`: **monstats `Id` -> HD model name**
   (`data/hd/character/enemy/<model>/...`, with its own `<model>_state_machine.json`).
 - A missing COF crashes ("Could not add cof file"); a monster `Id` missing from monsters.json has no HD model.
+- **IMPORTANT: every JSON key is case-sensitive.** monsters.json is looked up by the monstats `Id` exactly as spelled:
+  a mod monster `hellbovineMap` keyed as `hellbovinemap` is invisible in HD (proven in game, 2026-11-04).
+  Vanilla Ids are all lower case, so D2R's own file never shows this. Never lower-case a key D2R builds from a name.
 - Cheapest new monster: reuse a D2R monster's `Code` and monstats2 visual columns, and map its `Id` to that HD model.
   With its own classic files (COF/DCC + `animdata.d2` records) it keeps its own timing and classic art and only
   borrows the HD model.
@@ -130,7 +144,7 @@ the sprite build step. See [ui-layouts.md](ui-layouts.md).
 - **A monster with only classic art** can be shown in HD two ways, both run in game:
   - an **animated sprite card**: the classic frames, upscaled, on camera-facing cards, one clip per mode at the COF's
     frame time. Sharp and right, but it shows one direction until a plugin picks the clip by facing
-    ([plugin-techniques.md](plugin-techniques.md#7-sprite-card-facing)), and it is lit, so it needs a colour gain of
+    (the project's facing hook), and it is lit, so it needs a colour gain of
     about 1.35-1.5;
   - a **3D model built by hand against the sprite**: a design graph through Blender's skin modifier, rigid parts as
     parametric grids, a painted and baked texture, a D2R donor skeleton at the body's own lengths, and own clips fitted
@@ -194,7 +208,7 @@ Other rules for new units:
 - D2RLoader's ResourceService can serve plugin files at new paths too (limits: 256 MiB per plugin load, 64 MiB per
   file), but models still need the index entry. Plain mod-folder files are simpler.
 - `model_lod_desc.bin` stores bounds and mesh counts, **no vertex or index counts**, so a new mesh needs no padding to a
-  donor's counts. An entry with records of its own can hold any number of LODs and meshes (`hdkit/formats/model_lod_desc.py`
+  donor's counts. An entry with records of its own can hold any number of LODs and meshes (`assetkit/formats/model_lod_desc.py`
   `add_own`). A donor file is still useful as a template for the Granny type tree and the material.
 - **Mesh limits**: 65,535 vertices per mesh with 16-bit indices (read unsigned; packing them signed caps a writer at
   32,767); 32-bit indices above that (stock meshes reach 353,038 vertices). Prop models of 23,314 vertices and 27,739
@@ -206,7 +220,7 @@ Other rules for new units:
   and ORM maps, 0x3F BC4 masks, 0x1F RGBA8. Normal maps and ORM have traps: rules E3 and E5 below.
 - **Outside models** (glTF/GLB or OBJ, e.g. a CC0 model): normalise to Y up and a height in cells, decimate for the LODs,
   write `.model` x N, albedo / normal / ORM `.texture`, and a `model_lod_desc.bin` entry; keep a licence record per asset.
-  A CC0 statue drew in game with the scene's lights and shadows this way. `hdkit/formats/` holds the readers and writers
+  A CC0 statue drew in game with the scene's lights and shadows this way. `assetkit/formats/` holds the readers and writers
   (`d2r_model` for Granny GR2 `.model` / `.skeleton` / `.animations` with BitKnit2, `hd_gltf` for `.model` <-> `.glb`,
   `d2r_texture`, `model_lod_desc`, `dcc`).
 - **A monster model built by hand against its classic sprite**: the worked method is
@@ -222,11 +236,11 @@ asserts, and a survey of all 770 stock enemy LOD0 models). The guide
 
 | # | Rule |
 |-|-|
-| E1 | **The root bone's translation is ignored.** Move the whole body with `cog` |
+| E1 | **The root bone's translation is ignored.** Move the whole body with `cog`, or key the move on the root's direct children. A death-grounding lift of 1.7 units keyed on `root` looked right in Blender and drew the corpse 1.7 units under the floor in `assetkit.view` (which applies this rule) on build 95032 (3.4) data; the same lift on the root's children grounded it. Not yet re-checked in game on 95032. `author hd` moves every parentless bone's translation onto its children at export (`root_to_children`; a loose prop root too) |
 | E2 | **Object-effect glow ends when the unit becomes a corpse**, whatever its fade, kill and render switches. A model-tracking layer in a `VfxDefinitionComponent` crashes at load (`BC_ASSERT m_modelPath.Data() != nullptr`). Put a corpse's light into its albedo |
 | E3 | **Normal maps are DXT5nm**: format 61 (BC3 read linear), R 255, G = y pointing **up** the texture, B 0, A = x, 128 = 0. Plain RGB normals are read as tangents, and the light then follows the UV charts |
 | E4 | **The floor hides everything below y = 0.** Fit and cull corpses against it |
-| E5 | **ORM alpha is a specular level** (R occlusion, G roughness, B metal, A specular). Roughness 255 with metal 0 is not matte while A is 255: set A 0 on matte parts |
+| E5 | **ORM alpha is a specular level** (R occlusion, G roughness, B metal, A specular). Roughness 255 with metal 0 is not matte while A is 255: set A 0 on matte parts. Native maps (build 93847): all 5 `character/enemy` ORMs have A 255 throughout (the monster default); every player body/head ORM and many item and object ORMs have A 0, and some mix both (sorceress heavy armour) |
 | E6 | **A black dielectric still reflects about 4 % of the environment.** A near-black part needs metal (for example metal = smoothstep of albedo L from 14 down to 4), or a matte, low-spec material with the albedo painted at the right level. No material switch of `VariantMaterial` (18 uniforms) darkens one part |
 | E7 | **65,535 vertices per mesh with 16-bit indices, read unsigned**; 32-bit indices above that (stock meshes reach 353,038 vertices). A writer that packs indices signed stops at 32,767 |
 | E8 | **Detail under about 15 texels at LOD0 density is lost at game size** (a 78 px wide part comes from about 1,000 texels: mip 3-4). Sculpt it and bake it into the normal map, or leave it out |
@@ -239,8 +253,67 @@ asserts, and a survey of all 770 stock enemy LOD0 models). The guide
 
 More, from the same work: timing comes from classic's COF (`fps = 25 x speed / 256`, frame i at i / fps), and new clips
 are written with the animation file's own curve types (rotations DaK32fC32f, the rest D4/D3Constant32f, about 60 keys a
-second, Duration = the mode length): there is no general Granny animation writer. Compare shapes only on frames matched
+second, Duration = the mode length): there is no general Granny animation writer. Some files have only compressed curves
+and no float type to copy; the float types are then built from scratch (`s5_death.float_curve`). These are Granny's
+standard layouts: Format 1 DaK32fC32f, 3 DaConstant32f, 4 D3Constant32f, 5 D4Constant32f. Each has a `Format`/`Degree`
+UInt8 header, Int16 `Padding` and Real32 controls, and every member record field is zero. This was found by comparing
+the parsed type trees of stock enemy `.animations` files (build 95032). Compare shapes only on frames matched
 by mode and facing, pooled over at least 3 runs.
+
+## Presets for new DS1 levels
+
+D2R draws a level in HD from one HD preset per DS1 (`data/hd/env/preset/**/<ds1 stem>.json`: a terrain entity plus
+placed entities, 10 HD units per DS1 tile). A DS1 with no preset plays on flat ground with invisible walls: the
+`.ds1` and `.dt1` still give layout and collision (see
+[Legacy files](#legacy-classic-g-mode-files-still-needed)), only the HD drawing is missing. A mod that brings many new
+DS1 (for example from a classic mod) cannot hand-author a scene for each, and a hand-made scene is redone on every
+re-import, so it can generate the preset from the DS1. This is how one mod's generator worked (the method is
+reusable; the values are that mod's choices, not engine facts):
+
+- **Per-tile kit.** Read the DS1's wall and floor cells and place clones of the stock entities of a chosen stock tile
+  set on them, over a stock flat terrain textured with a stock biome. Commit the rule per tile set (which stock kit and
+  biome stand in), not the generated presets. A tile set with no stock twin is an approximation until its own art exists.
+- **Room paste.** A stock room whose tiles match most of a spot (that mod used 60% or more) is pasted whole: it brings
+  its own sculpted terrain, water and bridges, which tile-by-tile copying never draws.
+- **3x3 patch.** A tile whose 3x3 neighbourhood (else its plus-shaped cross) occurs in a stock preset gets what that
+  preset placed on the centre tile. Rooms and patches apply to every generated preset.
+- **Border painter.** For a DS1 that draws a tree-line `.dt1` tile: drop the trees past the playable area, then paint
+  them again from it outward, copying the tile set's stock trees by direction and distance to the blocked ground. Harvest
+  the tree kit per tile set from the stock presets that share its DT1 files. The playable area is the ground no DS1
+  cell marks unwalkable (collision bit `0x20000`), which also closes the plain-floor gaps of dashed tree lines; blocked
+  floor that touches walkable floor, or draws a water DT1, is a stream and gets no trees; other blocked floor lies past
+  the map edge and does.
+- **Water.** A stock room draws its stream as one room-sized mesh, so outside pasted rooms the blocked floor of each
+  water DT1 gets a stock water plane, scaled to cover it in near-square rectangles.
+
+Cost check before shipping a generated level: in the largest one, compare frame rate with a stock area of the same size
+and biome. The entity pool and the JSON pool are fixed size (EntityPool and JsonPool in
+[d2r-93847-addresses.md](d2r-93847-addresses.md), build 93847: a preset over about 34k entities, or a generated
+preset JSON of tens of MB, ran them dry and crashed); if a level is clearly slower, merge entities or bake terrain.
+
+### Override ops (fixing one generated map)
+
+A generated preset is wrong in places no general rule should fix (a prefab floating above the ground, a rock on open
+floor). Keep the generator rule-only and fix the one map in data after generation, as a list of ops per preset, so the
+fix is a reviewed diff. The ops that mod used:
+
+- **Selectors** (all given must match; every op but `add` and `entity` needs one): `at [x, y]` (a DS1 tile, = position
+  // 10 HD units), `area [x0, y0, x1, y1]` (tiles, inclusive), `model` (case-insensitive glob) and `name` (glob),
+  `pos [x, z]` (one entity by its generated position, tolerance 0.01), `expect` (how many it must match). Never select
+  by entity `id` or array index: a re-serialised preset renumbers them. The terrain entity is never selected.
+- **Ops:** `remove`; `ground` (set y to the ground plane under the entity: the floating fix); `move` (`by` in HD units,
+  or `to` a tile, y re-grounded); `swap` (change the model or prefab path, merging the new model's dependencies from a
+  stock preset); `add` (copy the first entity of a stock preset whose model matches, to a tile, with a fresh id and that
+  preset's dependencies); `entity` (an inline entity with a fresh id, what a diff writes for an entity an editor added).
+  Merge the `dependencies` of anything added, or its model does not load.
+- **Stale ops fail.** An op that matches nothing, or not its `expect`, means the generator moved what it aimed at:
+  report it and fail the build, then re-aim or drop the op.
+- **Editor round trip:** edit a copy of the generated preset in an editor, compute the ops that turn the generated one
+  into the edited one (entities only in the generated file become `remove`, a removed and added pair of one model within
+  two tiles becomes a `move`, the rest inline `entity`), commit those ops, and check that replaying them on the
+  generated preset gives the edited one. Prefer a selector op over inline `entity` when the fix is a rule of the map.
+- **Proof:** an override changes what players see. Check it in game: pin the level's DS1 variant, warp there and look
+  at the spot before and after.
 
 ## Stand-ins first
 
@@ -268,3 +341,9 @@ Keep a list of every stand-in so the art work is easy to plan.
 
 D2R ships its own legacy art (about 21,000 .dcc, 3,600 .cof, 1,300 .dc6, 266 .dt1, 2,277 .ds1): reuse it freely.
 Ship only new files; leave D2R's names alone so its HD and classic versions stay matched.
+
+## New objects
+
+A new `objects` row needs two HD files or it spawns and works but draws nothing: a line in
+`data/hd/objects/objects.json` (`"<snake_case class>": { "asset_path": "<folder>" }`, `ShrineAltar` -> `shrine_altar`)
+and `data/hd/objects/<folder>/<name>.json`. A copy of the stock object's json reuses its model (build 93847).

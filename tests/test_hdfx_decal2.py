@@ -4,15 +4,15 @@ import os
 import unittest
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
-from hdkit.fx import decal as dc
-from hdkit.fx import decal_pass as dp
-from hdkit.fx import timeline_fx as tf
-from hdkit.fx import vm
+from assetkit.fx import decal as dc
+from assetkit.fx import decal_pass as dp
+from assetkit.fx import timeline_fx as tf
+from assetkit.fx import vm
 
 F32, I32 = np.float32, np.int32
 
@@ -127,7 +127,7 @@ class Timeline(unittest.TestCase):
 
     def test_root_event_follows_unit_frame(self):
         """A `root` event is the unit's own frame: the driver's age-0 transform is the effect place x root scale."""
-        from hdkit.fx import context as C
+        from assetkit.fx import context as C
         b = C.Binding("vfx", entity="death:x", file="a.particles", bone="root", xf=np.eye(4), trigger="timeline",
                       mode="dt", attach=True, time=0.5, extra={"attach_to_dead_body": True})
         te = tf.TimelineEffect(b, tf.event_start(b.time), None, None, True, 1.05)
@@ -152,8 +152,8 @@ class Gpu(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        from hdkit.fx import render as fr
-        from hdkit.view import gpu
+        from assetkit.fx import render as fr
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):
@@ -163,9 +163,9 @@ class Gpu(unittest.TestCase):
         cls.fxr = fr.FxRenderer(cls.R, NoVfs())
 
     def render(self, top=None, decals=True):
-        from hdkit.fx import rspec, sim
-        from hdkit.view import camera, gpu
-        from hdkit.view.fxcli import ground_draw
+        from assetkit.fx import rspec, sim
+        from assetkit.view import camera, gpu
+        from assetkit.view.fxcli import ground_draw
         props = {"Decal": True, "Decal.DiffuseMap": "x.texture", "Decal.ApplyToAlbedo": True}
         e = rspec.RenderEffect("t", [rspec.RSpec(0, 0, "decal", "vfx/materials/Diablo_Decal.pkma", True, "L", props, {})])
         st = sim.SimState(0.0, {"L": sim.ParticleBatch(2, {}, {0: {"Position": np.array([[0, 0.0, 0], [0.5, 0.0, 0]]),

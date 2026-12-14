@@ -8,16 +8,16 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import lighting as L  # noqa: E402
-from hdkit.fx import scene_inputs as SI  # noqa: E402
-from hdkit.view import tone  # noqa: E402
+from assetkit.fx import lighting as L  # noqa: E402
+from assetkit.fx import scene_inputs as SI  # noqa: E402
+from assetkit.view import tone  # noqa: E402
 
 
 def scene(**kw):
@@ -63,7 +63,7 @@ class TestIrradiance(unittest.TestCase):
         """Ground (terrain set: the key light only, index 0): E = ibl SH + G (key N.L G s0 + locals)."""
         S = scene(player=None)
         e0 = S.irradiance(self.P)
-        amb = S.ibl * np.maximum(__import__("hdkit.view.ibl", fromlist=["x"]).irradiance(S.sh, np.array([0, 1, 0.0])), 0)
+        amb = S.ibl * np.maximum(__import__("assetkit.view.ibl", fromlist=["x"]).irradiance(S.sh, np.array([0, 1, 0.0])), 0)
         key = e0 - amb
         G, s0 = 0.5, 0.25
         e = S.irradiance(self.P, visibility={"G": G, "s": [s0, 1.0]})
@@ -90,7 +90,7 @@ class TestIrradiance(unittest.TestCase):
         fx = [{"pos": [0.0, 3.0, 0.0], "radius": 10.0, "color": [10.0, 10.0, 10.0], "atten": -4.0}]
         g0 = S.plate_gain(P, fx)
         E0 = S.irradiance(P) / math.pi
-        from hdkit.fx import render as R
+        from assetkit.fx import render as R
         np.testing.assert_allclose(g0, R.plate_gain(P, fx, E0), rtol=1e-6)
         vis = np.full((1, 2, 3), 1.0)
         vis[..., 0] = 0.4                                     # the caster's units-slice shadow G
@@ -178,7 +178,7 @@ class TestPresetInputs(unittest.TestCase):
 
     def test_mapview_spot_axis(self):
         """mapview.hd.preset_lights puts a spot half way along +Z (the game's axis), not -Z."""
-        from hdkit.view.mapview import hd
+        from assetkit.view.mapview import hd
         ls = hd.preset_lights(self.fs(), "hd/env/preset/act1/town/test.json")
         s = next(x for x in ls if x["name"] == "forge_spot")
         self.assertGreater(s["pos"][0], 90.0 + 10.0)
@@ -210,7 +210,7 @@ class TestUniqueLight(unittest.TestCase):
 class TestGpu(unittest.TestCase):
     def test_ground_vis(self):
         """A box over the ground: ground_vis gives G < 1 under it and 1 far away; its slices are in 0..1."""
-        from hdkit.view import camera, gpu as G, shadow as S
+        from assetkit.view import camera, gpu as G, shadow as S
         R = G.Renderer(msaa=4)
         light = scene(player=None).light()
         sm = R.shadow
@@ -243,18 +243,18 @@ class TestClut(unittest.TestCase):
         return bytes(h) + a.tobytes()
 
     def test_read_and_identity(self):
-        from hdkit.view import clut as C
+        from assetkit.view import clut as C
         I = C.identity()
         np.testing.assert_array_equal(C.read_grading_lut(self.dds(I)), I.astype(np.float16).astype(np.float32))
         self.assertEqual(tuple(I[0, 0, 64]), (1.0, 0.0, 0.0))            # [b, g, r]: r = x
 
     def test_default_matches_none(self):
-        from hdkit.view import clut as C
+        from assetkit.view import clut as C
         np.testing.assert_allclose(C.universal(C.identity()), C.universal(None), atol=1e-6)
 
     def test_grey_axis(self):
         """Black stays black, grey stays neutral and rises, the top reaches the captured 1.641 (SDR, PARAMS)."""
-        from hdkit.view import clut as C
+        from assetkit.view import clut as C
         U = C.universal(None)
         d = np.array([U[i, i, i] for i in range(0, 65, 8)])
         self.assertAlmostEqual(float(d[0].max()), 0.0, places=5)
@@ -264,7 +264,7 @@ class TestClut(unittest.TestCase):
 
     def test_grading_composes(self):
         """A darker grading LUT gives a darker CLUT, sampled at the same place as the game (inside the tone curve)."""
-        from hdkit.view import clut as C
+        from assetkit.view import clut as C
         I = C.identity()
         dark = I * 0.9
         a, b = C.universal(I), C.universal(dark)

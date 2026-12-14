@@ -1,0 +1,177 @@
+name: gate
+
+# Template: copy to .github/workflows/gate.yml in a mod repository, with gate-control.yml beside it.
+# A comparison gate on every PR and push to the development branch (the mod's own diff or lint tools; a table-diff against the game's
+# tables is the usual one). It needs the game's files, which never go to GitHub, so it runs on the owner's self-hosted
+# runner (README.md in this folder has the variables and the runner notes).
+#
+# Rules this template keeps:
+# - Who can reach the self-hosted runner is a repository setting, not something this file enforces. A pull_request run
+#   uses the workflow file of the PR's merge commit, so a fork PR can edit this file and pick `self-hosted` itself. The
+#   runs-on expression below only keeps honest PRs off the runner. The protection: keep the repository private, or set
+#   Settings > Actions > General > "Require approval for all external contributors", and put the runner in a runner
+#   group limited to this repository. Never approve a fork run that touches .github/workflows/.
+# - The required check is the job named by the GATE_CHECK_NAME variable (default table-diff). A required check that is
+#   never created leaves the PR "Expected" forever, and a skipped one counts as passing, so the workflow has no
+#   `paths:` filter on pull_request and the job never skips: the `changes` job finds docs-only PRs, and those run the
+#   gate job on a hosted runner where its first step ends it green. A fork PR also runs on a hosted runner, where the
+#   job fails at once. Label and close events go to gate-control.yml, which cancels or reruns the PR's gate run from a
+#   job with another name.
+# - Docs-only pushes start no run (paths: on push). Add the inputs that gate even when they are docs to the
+#   allow list below, and to the DOCS regex in the `changes` job.
+# Repository variables: RUNNER_LABELS, D2R_TOOLKIT, D2R_GAME, MODKIT_CACHE_DIR, DATA_LINK, RULE_CACHE_DIR,
+# GATE_CHECK_NAME, GATE_OK_LABEL, BASELINE_ARTIFACT (README.md has the defaults).
+on:
+  push:
+    branches: [main]  # EDIT: the development branch(es), e.g. [main, next] when `default_branch` is next
+    paths: ['**', '!**/*.md', '!docs/**', '!changelog.d/**']  # EDIT: re-include docs files that are gate inputs
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# One gate per PR: a push cancels the run on the old head. One group per pushed branch, so a newer commit there cancels
+# the older one's run.
+concurrency:
+  group: gate-${{ github.event_name == 'push' && github.ref_name || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changes:
+    # Hosted and cheap: decides whether the PR changes anything but docs.
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
+    outputs:
+      docs_only: ${{ steps.files.outputs.docs_only }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - id: files
+        shell: bash
+        run: |
+          docs_only=false
+          if [ "$EVENT_NAME" = pull_request ]; then
+            # EDIT: same list as the push paths above; a file matching none of these is a gate input
+            DOCS='\.md$|^docs/|^changelog\.d/'
+            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files" --paginate -q '.[].filename')
+            if [ -n "$files" ] && [ -z "$(printf '%s\n' "$files" | grep -Ev "$DOCS")" ]; then docs_only=true; fi
+          fi
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+
+  gate:
+    # The job never skips (not even when `changes` fails: !cancelled() keeps it running, and its first step then fails).
+    needs: changes
+    if: ${{ !cancelled() }}
+    name: ${{ vars.GATE_CHECK_NAME || 'table-diff' }}
+    runs-on: ${{ (needs.changes.result != 'success' || needs.changes.outputs.docs_only == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && fromJSON('["ubuntu-latest"]') || fromJSON(vars.RUNNER_LABELS || '["self-hosted","windows"]') }}
+    permissions:
+      contents: read
+      actions: read  # gh run download of the base branch's baseline artifact
+      pull-requests: read  # the PR's labels, read at run time (a rerun keeps the old event payload)
+    env:
+      PYTHONPATH: ${{ vars.D2R_TOOLKIT }}
+      D2R_TOOLKIT: ${{ vars.D2R_TOOLKIT }}
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+      FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      EVENT_NAME: ${{ github.event_name }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      MODKIT_CACHE: ${{ vars.MODKIT_CACHE_DIR || format('{0}\d2r-data', vars.D2R_TOOLKIT) }}
+      MODKIT_GAME: ${{ vars.D2R_GAME }}
+      DATA_LINK: ${{ vars.DATA_LINK || 'd2r-data' }}
+      RULE_CACHE_VAR: ${{ vars.RULE_CACHE_DIR }}  # required: becomes MODKIT_SHARED_CACHE in the data step
+      OK_LABEL: ${{ vars.GATE_OK_LABEL || 'gate-drop-ok' }}
+      BASELINE: ${{ vars.BASELINE_ARTIFACT || 'gate-baseline' }}
+      # true: this run is on a hosted runner and builds nothing (fork, failed `changes`, or docs only)
+      HOSTED: ${{ needs.changes.result != 'success' || needs.changes.outputs.docs_only == 'true' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) }}
+    steps:
+      - name: Hosted run
+        if: ${{ env.HOSTED == 'true' }}
+        shell: bash
+        run: |
+          if [ "$CHANGES_RESULT" != success ]; then
+            echo "::error::the changes job did not succeed ($CHANGES_RESULT), so docs-only could not be decided. Rerun the workflow."
+            exit 1
+          fi
+          if [ "$FORK" = true ]; then
+            echo "::error::the gate does not run for PRs from forks: it needs the owner's runner, which only builds this repository's branches. Push the branch to this repository and open the PR from there."
+            exit 1
+          fi
+          echo "::notice::docs-only change: nothing to gate"
+          echo "Docs-only change: the gate has nothing to run." >> "$GITHUB_STEP_SUMMARY"
+      - name: Drop cache junction
+        if: ${{ env.HOSTED != 'true' }}
+        # a junction left in the workspace by an earlier run would be walked by checkout's clean step
+        run: if (Test-Path $env:DATA_LINK) { cmd /c rmdir $env:DATA_LINK }
+        continue-on-error: true
+      - uses: actions/checkout@v4
+        if: ${{ env.HOSTED != 'true' }}
+      - name: Check the toolkit and its version pin
+        if: ${{ env.HOSTED != 'true' }}
+        # No pull: the toolkit version is the mod's toolkit.version pin (the finder compares it with the checkout's
+        # HEAD and fails on a mismatch). The owner updates the checkout and the pin together.
+        run: |
+          if (-not $env:D2R_TOOLKIT) { throw "the D2R_TOOLKIT repository variable is not set" }
+          py -3 "$env:D2R_TOOLKIT\tools\toolkit_path.py" --from . --strict
+          if ($LASTEXITCODE) { throw "toolkit not found, or it does not match the toolkit.version pin" }
+      - name: Extracted data
+        if: ${{ env.HOSTED != 'true' }}
+        run: |
+          # The game's files stay in the shared cache on the runner; the checkout only holds a junction to it.
+          New-Item -ItemType Directory -Force $env:MODKIT_CACHE | Out-Null
+          New-Item -ItemType Junction -Path $env:DATA_LINK -Target $env:MODKIT_CACHE | Out-Null
+          # The toolkit's rule cache is opt-in and has no default folder: the RULE_CACHE_DIR variable names it.
+          if (-not $env:RULE_CACHE_VAR) { throw "the RULE_CACHE_DIR repository variable is not set: it names the folder of the shared rule cache (MODKIT_SHARED_CACHE)" }
+          New-Item -ItemType Directory -Force $env:RULE_CACHE_VAR | Out-Null
+          # A push keeps new entries in the shared scope (named "main" whatever the branch); a PR replays those and keeps
+          # its own in a scratch scope, so a buggy PR run cannot damage the shared entries.
+          $scope = if ($env:EVENT_NAME -eq "push") { "main" } else { "pr-$env:PR_NUMBER" }
+          # Set in this step's own environment (the commands below use them) and for the later steps.
+          $env:MODKIT_SHARED_CACHE = $env:RULE_CACHE_VAR
+          $env:MODKIT_CI_SCOPE = $scope
+          "MODKIT_SHARED_CACHE=$env:MODKIT_SHARED_CACHE" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "MODKIT_CI_SCOPE=$env:MODKIT_CI_SCOPE" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          # EDIT: the mod's extraction and merge commands, each followed by an exit-code check, for example
+          #   py -3 -m modkit fetch --prefix data/global/; if ($LASTEXITCODE) { throw "modkit fetch failed" }
+          #   py -3 tools/merge.py; if ($LASTEXITCODE) { throw "merge failed" }
+      - name: Gate
+        if: ${{ env.HOSTED != 'true' }}
+        # EDIT: the mod's gate command; a non-zero exit fails the check
+        run: py -3 tools/diff.py
+      - name: Baseline compare
+        if: ${{ !cancelled() && env.HOSTED != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # The label now, not the event payload's: gate-control.yml reruns this run when the label changes.
+          $dropOk = "false"
+          if ($env:EVENT_NAME -ne "push") {
+            $labels = (gh pr view $env:PR_NUMBER --repo $env:GITHUB_REPOSITORY --json labels | ConvertFrom-Json).labels.name
+            if ($labels -contains $env:OK_LABEL) { $dropOk = "true" }
+          }
+          # PRs compare with the latest successful push run's baseline artifact: the PR's base branch, else (a stacked PR
+          # whose base never ran a push gate) the default branch, else main, so a PR never skips the compare that way.
+          if ($env:EVENT_NAME -ne "push") {
+            foreach ($b in @($env:GITHUB_BASE_REF, $env:DEFAULT_BRANCH, 'main') | Where-Object { $_ } | Select-Object -Unique) {
+              $run = gh run list --repo $env:GITHUB_REPOSITORY --workflow gate.yml --branch $b --event push --status success --limit 1 --json databaseId -q '.[0].databaseId'
+              if ($run) { gh run download $run --repo $env:GITHUB_REPOSITORY --name $env:BASELINE --dir baseline/main }
+              if (Test-Path baseline/main) { "baseline from $b (run $run)"; break }
+            }
+            $global:LASTEXITCODE = 0  # no artifact on those runs is not an error: the warning below covers it
+            # only a repository with no baseline on any of them yet (before its first push gate) gets here
+            if (-not (Test-Path baseline/main)) { "::warning::no $env:BASELINE artifact on $env:GITHUB_BASE_REF, $env:DEFAULT_BRANCH or main: nothing to compare with" }
+          }
+          # EDIT: the mod's baseline command. On push write baseline/ (uploaded below); on a PR compare with
+          # baseline/main and fail on a drop unless $dropOk is "true" (then report it in the step summary only).
+          "Baseline step: replace with the mod's own command (accepted-drop label: $env:OK_LABEL, drop accepted: $dropOk)" | Out-File -Append -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.HOSTED != 'true' && github.event_name == 'push' }}
+        continue-on-error: true
+        with:
+          name: ${{ vars.BASELINE_ARTIFACT || 'gate-baseline' }}
+          path: baseline/*.tsv  # EDIT: the baseline file type is the mod's choice
+          if-no-files-found: ignore

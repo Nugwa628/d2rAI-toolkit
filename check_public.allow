@@ -10,5 +10,8 @@ tests/test_check_public.py
 # so do the "<x.y.z>.7z" archive names in the release tests. Only that shape is allowed, nothing else in those files.
 downloader/** :: \b\d+\.\d+\.\d+\.\d+\b
 tests/test_release_*.py :: \d+\.\d+\.\d+\.7z
+tests/fixtures/launcher-packs/** :: \d+\.\d+\.\d+\.7z
+# The launcher's loader-series vectors refuse a four-part version on purpose.
+tests/fixtures/launcher-loader-series/versions.json :: "1\.4\.0\.0"
 # A made-up token that the release-notes test passes in to prove it is never printed.
 tests/test_release_notes.py :: SECRET-TOKEN

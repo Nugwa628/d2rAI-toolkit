@@ -15,7 +15,7 @@ website = "https://example.com/your-name/your-mod"
 [game]
 version = "3.3.0"                # D2R's version (for the release notes)
 build = "93847"                  # the D2R build your plugin needs (manifest d2r.build)
-image_timestamp = ""             # optional: PE TimeDateStamp of that D2R.exe, e.g. "0x6ab3782c" for 93847
+image_timestamp = ""             # optional: PE TimeDateStamp of D2RLoader.exe (the image plugins check), e.g. "0x6ab3782c" for 93847
 
 # The D2RLoader your release needs. The downloader compares "version" with the player's D2RLoader.exe and shows a
 # button to the site; it never downloads D2RLoader. size and sha256 are informational: fill them in from the file you
@@ -48,6 +48,16 @@ forbidden = [
 # For --game-extract DIR: the game's own files are left out when they are byte copies. Their place in the mod folder:
 data_dir = "{folder}.mpq/data"
 keep_identical = ["global/dataversionbuild.txt"]   # written by you, so keep it even when it equals the game's
+
+# release/stage.py: the installed mod folder a release is packed from.
+[stage]
+plugins = []                               # built plugin names (no .dll) copied into d2rloader/plugins/, e.g. ["my-rules"]
+plugin_build_dir = "plugin/build/Release"  # where they are built, relative to the project
+companions = false                         # true: also install generated/companions/ (release/companions.py fetch)
+companions_manifest = ""                   # "" = companions/manifest.json
+item_type_check = true                     # check out/data's itemtypes.txt keeps D2R's item type ids
+notes = ""                                 # e.g. "docs/release-notes/{version}.md": condensed player notes shipped instead of the changelog section
+loader_from_game = false                   # true: pin the official D2RLoader.exe in --game (catalog.loader_files must not be set)
 
 [downloader]
 exe_name = "MyMod-Downloader.exe"          # the file name players get; the manifest's "launcher" entry points at it
@@ -87,6 +97,7 @@ acl = "public-read"                        # "" for a provider without object AC
 # Tokens come from the environment variable, else the token file. They are never printed.
 [repos]
 changelog = "CHANGELOG.md"
+fragments = "changelog.d"                  # release/stage.py folds changelog.d/*.md into the changelog (templates/changelog.d/README.md)
 github = "your-name/your-mod"
 github_token_env = "MODKIT_GITHUB_TOKEN"
 github_token_file = "~/.d2r-modkit/github_token"
@@ -94,3 +105,49 @@ forgejo_url = "https://forge.example.com"
 forgejo = "your-name/your-mod"
 forgejo_token_env = "MODKIT_FORGEJO_TOKEN"
 forgejo_token_file = "~/.d2r-modkit/forgejo_token"
+
+# Schema 3 for the Resurrected launcher: with product_id set, package_release.py also writes release-manifest.json and
+# feed.json (validated against the launcher's rules), and `github_release.py --assets dist` publishes them to
+# repos.github as a draft first, then public. Files in package.preserve are shipped_default, every other file is managed.
+[catalog]
+product_id = ""                            # e.g. "mymod": a stable machine ID, never a display name
+min_launcher_version = "0.1.0"
+loader_series = []                         # e.g. ["1.4"]: any 1.4.x loader, prereleases included, with no version or hash pin;
+                                           # replaces loader_versions, loader_files and stage.loader_from_game (launcher #313)
+loader_versions = []                       # allowed D2RLoader versions; [] = [d2rloader.version]
+loader_files = []                          # the official loader files to pin by sha256, e.g. [{path = "<D2R folder>/D2RLoader.exe"}]; version defaults to d2rloader.version
+required_settings = []                     # e.g. [{file = "d2rloader/config/d2rloader.toml", key = "d2rcore.save_format.mode", value = "extended"}]
+save_breaking = false                      # true when characters of the previous release may not load ...
+incompatibility_notice = ""                # ... and then this text, shown before updating
+# The save format (launcher #213, #290): the launcher prompts when the installed release's number differs, so an update
+# that skips a save-breaking release still warns. Start at 1 and raise it in each save-breaking release. Needs
+# min_launcher_version 0.1.9 or later (older launchers reject the key). The first numbered release lists the earlier
+# unnumbered versions whose saves it reads (those since the last save break); an install of any other unnumbered one prompts.
+save_format_version = 0                    # 0 = not emitted
+unnumbered_compatible_versions = []        # e.g. ["0.2.5-alpha", "0.2.6-alpha"]
+upcoming = []                              # other product IDs the feed lists as upcoming, e.g. ["project-09"]
+header_image = ""                          # optional Patch Notes banner, e.g. "https://github.com/<repos.github>/releases/download/v<version>/header.png"; "" = the product's hero art
+game_exe = ""                              # the real D2R.exe the release was tested with (or --game-exe)
+# One shared catalog feed for every product (docs/release.md "Shared catalog feed"). Empty: feed.json rides on this
+# product's release and the launcher reads https://github.com/<repos.github>/releases/latest/download/feed.json.
+feed_url = ""                              # the feed URL launchers read, e.g. "https://github.com/<owner>/<catalog-repo>/releases/download/<feed_tag>/feed.json"
+feed_repo = ""                             # the GitHub repository whose release holds the shared feed.json ...
+feed_tag = ""                              # ... and that release's tag (created once, by hand)
+# loader_save_format = {file = "d2rloader/config/d2rloader.toml", key = "...", value = "..."}   # optional
+
+# Schema 4 for the Resurrected launcher: content-addressed packs (docs/release.md "Content-addressed packs"). Off while
+# fallback is "". With it set (and [catalog] on), the release is split into 7z packs named by their content, and an
+# unchanged pack is reused from an earlier release instead of uploaded again. Do not publish schema 4 before a launcher
+# that reads it has shipped.
+[packs]
+fallback = ""                              # e.g. "core": the group of every file no pattern below matches
+groups = []                                # ordered rules, first match wins; for example:
+# [[packs.groups]]
+# name = "layouts"                         # stable group name: 1-60 of a-z 0-9 . _ -
+# paths = ["MyMod.mpq/data/global/tiles/"] # "dir/" = a path prefix; anything else is a glob (* also crosses /)
+# [[packs.groups]]
+# name = "art"
+# paths = ["MyMod.mpq/data/hd/*.texture", "MyMod.mpq/data/hd/*.model"]
+budget = 1073741824                        # uncompressed bytes per pack; a bigger group is split into name.1, name.2, ...
+max_archive_size = 1073741824              # a built 7z must stay below this (always below 2 GiB); else lower budget
+complete_archive = false                   # true: also build and publish the complete <folder>-<version>.7z

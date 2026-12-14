@@ -3,16 +3,15 @@
 
   python examples/monster3d/run_example.py [--work <dir>] [--blender] [--dry]
 
-Run it from the repository root with a python that has hdkit/requirements.txt (numpy, scipy, Pillow, wgpu, scikit-image,
-numba). It needs your own extraction of the game's files, named in hdkit.toml or by the environment (the toolkit stores
+Run it from the repository root with a python that has assetkit/requirements.txt (numpy, scipy, Pillow, wgpu, scikit-image,
+numba). It needs your own extraction of the game's files, named in assetkit.toml or by the environment (the toolkit stores
 none):
-  HDKIT_M3D_D2R       D2R's data folder holding hd/character/enemy/mummy1/... (models, skeleton, clips, textures)
-                      (default: hdkit.toml [mod] d2r_extract + /data)
-  HDKIT_CLASSIC       a folder holding data/global/monsters/mm and data/global/excel (D2R's own classic files)
-  HDKIT_PALETTE_ROOT  a folder holding data/global/palette/act1/pal.dat (or [game] dir for a CASC read)
-Every output goes to --work (default <hdkit work>/monster3d-example). Nothing is written anywhere else and no game is
-started. The GPU steps (viewer sheets) and the Blender bake wait for nothing: run them when the machine is free
-(`python -m hdkit.gpugate`).
+  ASSETKIT_M3D_D2R       D2R's data folder holding hd/character/enemy/mummy1/... (models, skeleton, clips, textures)
+                         (default: assetkit.toml [mod] d2r_extract + /data)
+  ASSETKIT_CLASSIC       a folder holding data/global/monsters/mm and data/global/excel (D2R's own classic files)
+  ASSETKIT_PALETTE_ROOT  a folder holding data/global/palette/act1/pal.dat (or [game] dir for a CASC read)
+Every output goes to --work (default <assetkit work>/monster3d-example). Nothing is written anywhere else and no game is
+started.
 
 Steps: classic frames -> a base stage from the donor -> a procedural body -> its viewer sheet; with --blender also the
 designed body of the guide (design graph, Blender model, displacement and paint, Cycles bake, weights, build) with the
@@ -26,15 +25,18 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(REPO))
+
+from assetkit._compat import env_get  # noqa: E402
 
 
 def steps(a, work: Path) -> list:
     mon = ["--monster", str(HERE / "vanilla.json")]
-    m3d = [sys.executable, "-m", "hdkit.monster3d"]
+    m3d = [sys.executable, "-m", "assetkit.monster3d"]
     frames = work / "example_mummy" / "stages" / "1-frames" / "classic"
     base, proc, hd, body = work / "st-base", work / "st-procbody", work / "hd", work / "st-hdbody"
     ex = HERE / "fungus"
-    blender = os.environ.get("HDKIT_M3D_BLENDER") or "blender"
+    blender = env_get("ASSETKIT_M3D_BLENDER") or "blender"
     bl = [blender, "-b", "--factory-startup", "-noaudio", "--python"]
     out = [
         ("classic frames of every mode x 8 facings", m3d + ["s1_frames"] + mon + ["classic"]),
@@ -49,11 +51,11 @@ def steps(a, work: Path) -> list:
         out += [
             ("design graph on the edited skeleton", m3d + ["s4_hdbody", "design", str(base), str(hd), "--params", str(ex / "params.json"),
                                                           "--design", str(ex / "design.json")] + mon),
-            ("Blender: skin modifier + subdivision", bl + [str(REPO / "hdkit/monster3d/blender/hdbody_bl.py"), "--", "model", str(hd)]),
+            ("Blender: skin modifier + subdivision", bl + [str(REPO / "assetkit/monster3d/blender/hdbody_bl.py"), "--", "model", str(hd)]),
             ("displacement and paint", m3d + ["s4_hdbody", "shape", str(hd), "--shape", str(ex / "shape.json"), "--paint",
                                               str(ex / "paint.json")] + mon),
             ("Blender: UVs in free texels, Cycles bakes, LODs (tens of minutes)",
-             bl + [str(REPO / "hdkit/monster3d/blender/hdbody_bl.py"), "--", "bake", str(hd), "--ao-samples", "16"]),
+             bl + [str(REPO / "assetkit/monster3d/blender/hdbody_bl.py"), "--", "bake", str(hd), "--ao-samples", "16"]),
             ("weights from the design graph", m3d + ["s4_hdbody", "weights", str(hd), "--smooth", "30", "--min-w", "0.02"] + mon),
             ("the stage with the designed body", m3d + ["s4_hdbody", "build", str(base), str(body), str(hd)] + mon),
             ("review sheet: classic | procedural | designed (GPU)",
@@ -65,17 +67,16 @@ def steps(a, work: Path) -> list:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--work", default=None, help="output folder (default <hdkit work>/monster3d-example)")
+    ap.add_argument("--work", default=None, help="output folder (default <assetkit work>/monster3d-example)")
     ap.add_argument("--blender", action="store_true", help="also the designed body (needs Blender 4.5)")
     ap.add_argument("--dry", action="store_true", help="print the commands only")
     a = ap.parse_args(argv)
     if a.work:
         work = Path(a.work).resolve()
     else:
-        sys.path.insert(0, str(REPO))
-        from hdkit import site
+        from assetkit import site
         work = Path(site.work_root()) / "monster3d-example"
-    env = dict(os.environ, HDKIT_M3D_DIR=str(work))
+    env = dict(os.environ, ASSETKIT_M3D_DIR=str(work))
     env["PYTHONPATH"] = os.pathsep.join([str(REPO)] + ([env["PYTHONPATH"]] if env.get("PYTHONPATH") else []))
     for what, cmd in steps(a, work):
         print("==", what, "\n  ", " ".join(cmd), flush=True)

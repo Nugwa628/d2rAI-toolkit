@@ -4,14 +4,14 @@ import math
 import unittest
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
-from hdkit.fx import lighting as Lg
-from hdkit.fx import render as R
-from hdkit.view import gpu as G
+from assetkit.fx import lighting as Lg
+from assetkit.fx import render as R
+from assetkit.view import gpu as G
 
 
 def _setup(**kw):
@@ -60,7 +60,7 @@ class WaterImageLight(unittest.TestCase):
         amb, env = R.water_image_light(light, v)
         sh = np.asarray(L.sh)
         k = 2.0 / math.pi
-        from hdkit.view import ibl as I
+        from assetkit.view import ibl as I
         np.testing.assert_allclose(amb, k * np.maximum(I.irradiance(sh, (0, 1, 0)), 0), atol=1e-6)
         np.testing.assert_allclose(env, k * np.maximum(I.irradiance(sh, (-v[0], v[1], -v[2]) / np.linalg.norm(v)), 0),
                                    atol=1e-6)
