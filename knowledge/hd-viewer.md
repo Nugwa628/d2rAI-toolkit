@@ -83,6 +83,30 @@ frame 0, light is the palette at full brightness, units are markers.
 | Units and point lights | units get no point light | observed |
 | Shaders | DXBC SM5 in CASC `data/hd/shaders/*.bin` (162 files); unit material `VariantMaterial.ogsfx`, 18 uniforms | file survey |
 
+## Hair and dressing (rules ported from WhiteoutFlakes)
+
+**Hair.** Materials with technique `StandardHair` draw through their own pipeline (`fs_hair` in `view/shaders.wgsl`)
+with the game's hair lighting table: a 64x64x64 RGBA16F volume (`HairTable`, the material's `reflectance` DDS) reduced to
+mips with a self-shadowing keep factor of exp(-0.5 x selfShadowing) (`formats/d2r_hair.py`, `build_table`). The HRT
+texture's alpha selects the table mip, root and height influence shape the strands, and a second fringe pass blends the
+tips at alpha 2 x albedo alpha. `d2r_hair.shade` is the CPU reference, and in the test the GPU matches it within 3 % (measured: 2e-4 on a pixel of 1.19).
+Hair draws only in the lit pass. Other passes treat it like any other material.
+
+**Dressing** (`--dressed`, `--dress SLOT=VARIANT`, `--item LOC=ITEM.json`, `view/dressing.py`). Without these flags a
+unit loads every part, as before. With them the unit loads one variant per slot:
+
+| Rule | Value |
+|-|-|
+| Default variant | `lit` if the slot has one, otherwise the first listed. A player slot without `lit` stays empty |
+| Slot locations | head 0, torso 1, legs 2, rarm 3, larm 4, rhand 5, lhand 6, shield 7, special1-8 8-15 |
+| Default attach bone (empty `overrideBoneName`) | 0 `helmet`, 5 `R_weapon_attach`, 6 `L_weapon_attach`, 7 `shield_attach` (D2R.exe 0x141728940) |
+| Mesh layers | each mesh's ExtendedData `meshRenderLayer` is drawn when its bit is in the model's `visibleLayers` (0 counts as 1) |
+| Item layer change | `ChangeMeshLayersOnAttachComponent`: the class's `playerClassOverrides` entry, else `defaultLayerChange`. It hides and shows bits on the character's models, never on another item's (for example a helm hides the hair and shows the helm hair) |
+| Player item transform | the item's `OverrideAttachmentTransformComponent` entry for the class, else the unit's `DefaultAttachmentTransformComponent` entry for the location (sub_1405567B0) |
+| Attach rotation | Euler degrees composed as (qY x qX) x qZ: z first, then x, then y (sub_14051FC70). The same order as `fx/context.py` `_euler_xf` |
+
+The render report lists the chosen variants under `dressed`.
+
 ## Calibration: what the viewer can and cannot judge
 
 The viewer's unit rig was tuned against game captures of one self-lit monster at night (frames held out from the tuning,

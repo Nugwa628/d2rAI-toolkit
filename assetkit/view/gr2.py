@@ -246,6 +246,7 @@ class Mesh:
     #                                              params above are the first group's. The game draws each group on its
     #                                              own with its own textures (Mephisto's body_meshShape: 3 draws, body_2,
     #                                              bones, eyes_head_2; RenderDoc calib r3 eids 24399/24407/24415).
+    render_layer: int = 0             # ExtendedData meshRenderLayer: drawn when (layer or 1) & the model's visibleLayers
 
 
 def material_params(material) -> dict:
@@ -271,6 +272,11 @@ def material_params(material) -> dict:
         out["emissive"] = float(g("EmissiveIntensity"))
     if g("IsDoubleSided") if "IsDoubleSided" in keys else False:
         out["double_sided"] = True
+    if "technique" in keys and str(g("technique")) == "StandardHair":   # ps_hair_p (formats/d2r_hair.py)
+        from ..formats import d2r_hair
+        out["hair"] = d2r_hair.params_from(g, keys)
+        out["alpha_cut"] = 0.5          # cards of strands, cut at a half; what the cut drops is the blended fringe
+        out["double_sided"] = True
     if "technique" in keys and str(g("technique")) == "WaterMaterial":     # the game's water_p (lane r3-calibfix)
         out["water"] = {k: (list(map(float, g(k))) if isinstance(g(k), (list, tuple)) else float(g(k)))
                         for k in ("ShallowAlbedo", "DeepAlbedo", "ShallowAlpha", "DeepAlpha", "Roughness", "FoamAlbedo",
@@ -281,6 +287,16 @@ def material_params(material) -> dict:
                                   "ShoreFoamAnimationSpeed", "UseFlowTexture")
                         if k in keys and g(k) is not None}
     return out
+
+
+def _render_layer(mesh) -> int:
+    """A mesh's ExtendedData meshRenderLayer (0 when it has none)."""
+    ed = mesh.get("ExtendedData") if hasattr(mesh, "get") else None
+    ed = getattr(ed, "obj", None)
+    try:
+        return int(ed.get("meshRenderLayer") or 0) if ed is not None and "meshRenderLayer" in set(ed.f) else 0
+    except (AttributeError, TypeError, ValueError):
+        return 0
 
 
 def load_meshes(data: bytes):
@@ -300,7 +316,7 @@ def load_meshes(data: bytes):
         meshes.append(Mesh(m["Name"], d["pos"], d["nrm"], d["tan"], d["uv"].astype(float), d["tris"], maps,
                            [b["BoneName"] for b in m["BoneBindings"]],
                            d.get("joints"), None if d.get("weights") is None else d["weights"] / 255.0, prm,
-                           d.get("col"), groups))
+                           d.get("col"), groups, _render_layer(m)))
     sks = tree["Skeletons"]
     return meshes, (Skeleton(sks[0]) if sks else None)
 

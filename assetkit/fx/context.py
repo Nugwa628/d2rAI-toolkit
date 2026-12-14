@@ -456,8 +456,9 @@ def timeline_path(fs, unit_json: str, skeleton: str | None = None) -> str | None
 
 
 def _euler_xf(offset: dict | None, rotation: dict | None) -> np.ndarray:
-    """translationOffset and rotationOffset (euler degrees) -> 4x4. The rotation order (z, then x, then y) is an assumption: 3 of
-    476 corpus events have a rotation."""
+    """translationOffset and rotationOffset (euler degrees) -> 4x4, rotation applied z, then x, then y. That order is D2R's
+    for attach transforms ((qY * qX) * qZ, D2R.exe sub_14051FC70, read by WhiteoutFlakes; view/dressing.attach_rotation);
+    for timeline events it is assumed the same: 3 of 476 corpus events have a rotation."""
     M = _translate(_vec(offset))
     r = _vec(rotation)
     if any(r):

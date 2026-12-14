@@ -416,3 +416,132 @@ fn fs_glow(i: VOut) -> @location(0) vec4<f32> {
   if (u.p1.z > 0.5 && i.wpos.y < 0.0) { discard; }
   return vec4<f32>(c * m * u.p0.y, 0.0);
 }
+
+// ---- hair (D2R ps_hair_p; assetkit/formats/d2r_hair.py is the CPU reference, ported from WhiteoutFlakes, BSD-3-Clause) ----
+// No ambient and no cubemap: each light looks up the material's table by the azimuth between light and eye about the strand
+// and their longitudinal angles, at a mip deeper toward the root (HRT x height, y root). Strands run along the flow map.
+// The world here is the game's (Y up), so the strand frame needs no change of axes. Directional lights wrap 1, point lights
+// and the sky from above half-wrap; where HRT alpha falls short of 1 the albedo is added unlit. uh.p3.w: the blended fringe
+// (what the 0.5 cut drops, at twice its alpha), the stand-in for the game's OIT pass.
+struct H {
+  p2: vec4<f32>,           // RootInfluence, HeightInfluence, Thickness, Diffuse
+  p3: vec4<f32>,           // Specular, HRT bound, flow bound, fringe
+};
+@group(2) @binding(0) var<uniform> uh: H;
+@group(2) @binding(1) var t_hrt: texture_2d<f32>;
+@group(2) @binding(2) var t_flow: texture_2d<f32>;
+@group(2) @binding(3) var t_hair: texture_2d_array<f32>;
+@group(2) @binding(4) var samp_hair: sampler;
+
+fn hair_acos(x: f32) -> f32 {
+  let a = abs(x);
+  let r = (((-0.0187293 * a + 0.0742610) * a - 0.2121144) * a + 1.5707288) * sqrt(max(1.0 - a, 0.0));
+  return select(r, PI - r, x < 0.0);
+}
+
+fn hair_unit2(v: vec2<f32>) -> vec2<f32> { return v * inverseSqrt(max(dot(v, v), 1e-12)); }
+
+fn hair_mip(uvw: vec3<f32>, mip: f32) -> vec4<f32> {
+  let n = 64.0 / exp2(mip);
+  let t = uvw.z * n - 0.5;
+  let lower = floor(t);
+  let k0 = lower - n * floor(lower / n);
+  let k1 = select(k0 + 1.0, 0.0, k0 + 1.0 >= n);
+  let a = textureSampleLevel(t_hair, samp_hair, uvw.xy, i32(k0), mip);
+  let b = textureSampleLevel(t_hair, samp_hair, uvw.xy, i32(k1), mip);
+  return mix(a, b, t - lower);
+}
+
+fn hair_table(uvw: vec3<f32>, lod: f32) -> vec4<f32> {
+  let l = clamp(lod, 0.0, 5.0);
+  let m0 = floor(l);
+  let m1 = min(m0 + 1.0, 5.0);
+  return mix(hair_mip(uvw, m0), hair_mip(uvw, m1), l - m0);
+}
+
+struct HairPx { fx: vec3<f32>, fy: vec3<f32>, fz: vec3<f32>, eye_xz: vec2<f32>, theta_v: f32, lod: f32,
+                alb: vec3<f32>, to_eye: vec3<f32> };
+
+fn hair_light(h: HairPx, l: vec3<f32>, rad: vec3<f32>, wrap: f32) -> vec3<f32> {
+  let ls = normalize(vec3<f32>(dot(l, h.fx), dot(l, h.fy), dot(l, h.fz)));
+  let phi = hair_acos(dot(h.eye_xz, hair_unit2(ls.xz)));
+  let theta_l = PI * 0.5 - hair_acos(ls.y);
+  let uvw = vec3<f32>(phi / PI, h.theta_v / PI + 0.5, theta_l / PI + 0.5);
+  let s = hair_table(uvw, h.lod) * vec4<f32>(uh.p2.www, uh.p3.x);
+  return rad * (s.rgb * wrap * h.alb + s.a * clamp(dot(l, h.to_eye), 0.0, 1.0));
+}
+
+fn hair_wrap(h: HairPx, l: vec3<f32>) -> f32 { return clamp(dot(h.fz, l), 0.0, 1.0) * 0.85 + 0.15; }
+
+@fragment
+fn fs_hair(i: VOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {
+  let alb = textureSample(t_alb, samp, i.uv);
+  let hrt_s = textureSample(t_hrt, samp, i.uv);
+  let flow_s = textureSample(t_flow, samp, i.uv);
+  if (u.p1.z > 0.5 && i.wpos.y < 0.0) { discard; }
+  let fringe = uh.p3.w > 0.5;
+  if (fringe) {
+    if (alb.a >= 0.5 || alb.a <= 0.0) { discard; }
+  } else if (alb.a < 0.5) { discard; }
+  var hrt = vec4<f32>(1.0, 0.0, 0.0, 1.0);            // unbound: a strand along the card at its tip, fully lit
+  if (uh.p3.y > 0.5) { hrt = hrt_s; }
+  var flow = vec3<f32>(0.0, 1.0, 0.0);
+  if (uh.p3.z > 0.5) { flow = normalize(flow_s.xyz * 2.0 - vec3<f32>(1.0)); }
+  let e0 = normalize(vec3<f32>(flow.y, -flow.x, 0.0));
+  let e2 = normalize(cross(e0, flow));
+  let n = normalize(i.nrm);
+  let t = normalize(i.tan.xyz);
+  let b = select(1.0, -1.0, i.tan.w < 0.0) * cross(t, n);
+  var h: HairPx;
+  h.fx = e0 * t.x + flow * t.y + e2 * t.z;
+  h.fy = e0 * b.x + flow * b.y + e2 * b.z;
+  h.fz = e0 * n.x + flow * n.y + e2 * n.z;
+  h.to_eye = normalize(u.view_dir.xyz);
+  let ray = -h.to_eye;
+  let vs = normalize(vec3<f32>(dot(ray, h.fx), dot(ray, h.fy), dot(ray, h.fz)));
+  h.eye_xz = hair_unit2(vs.xz);
+  h.theta_v = PI * 0.5 - hair_acos(vs.y);
+  h.lod = (1.0 - hrt.y * uh.p2.x) * (1.0 + uh.p2.y * (hrt.x - 1.0)) * uh.p2.z;
+  h.alb = alb.rgb;
+  let up = vec3<f32>(0.0, 1.0, 0.0);
+  var col = vec3<f32>(0.0);
+  let sg = shd_global(i.wpos, h.fz);
+  let npt = i32(u.p2.x + 0.5);
+  if (u.g0.x > 0.5) {                                  // the game unit light: its directional lights, scaled as game_shade
+    var direct = vec3<f32>(0.0);
+    let nd = i32(u.g0.y + 0.5);
+    for (var k = 0; k < nd; k = k + 1) {
+      let dl = u.gd[2 * k];
+      let dc = u.gd[2 * k + 1];
+      direct = direct + hair_light(h, normalize(dl.xyz), dc.rgb * shd_light(k, i.wpos, h.fz, sg), 1.0);
+    }
+    for (var k = 0; k < npt; k = k + 1) {
+      let pa = u.pts[2 * k];
+      let pb = u.pts[2 * k + 1];
+      let dv = pa.xyz - i.wpos;
+      let d = max(length(dv), 1e-4);
+      let l = dv / d;
+      direct = direct + hair_light(h, l, pb.rgb * point_falloff(d, pa.w, pb.w) * shd_local(pa.xyz, i.wpos, h.fz, 1.0),
+                                   hair_wrap(h, l));
+    }
+    col = direct * (u.g2.w * sg) + hair_light(h, up, max(sh_eval(up), vec3<f32>(0.0)) / PI * u.g2.z, hair_wrap(h, up));
+  } else {
+    let l = normalize(u.key_dir.xyz);
+    col = hair_light(h, l, u.key_col.rgb * shd_light(0, i.wpos, h.fz, sg) * sg, 1.0);
+    for (var k = 0; k < npt; k = k + 1) {
+      let pa = u.pts[2 * k];
+      let pb = u.pts[2 * k + 1];
+      let dv = pa.xyz - i.wpos;
+      let d = max(length(dv), 1e-4);
+      col = col + hair_light(h, dv / d, pb.rgb * point_falloff(d, pa.w, pb.w), hair_wrap(h, dv / d));
+    }
+    col = col + hair_light(h, up, u.ambient.rgb, hair_wrap(h, up));
+    col = col * (1.0 - u.fog.w) + u.fog.rgb;
+  }
+  col = col + (1.0 - hrt.a) * alb.rgb;
+  if (fringe) {
+    let a = clamp(2.0 * alb.a, 0.0, 1.0);
+    return vec4<f32>(col * a, a);
+  }
+  return vec4<f32>(col, 1.0);
+}

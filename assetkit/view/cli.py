@@ -104,10 +104,28 @@ def add_common(r):
     r.add_argument("--origin", default=None)
     r.add_argument("--tile", type=int, default=None)
     r.add_argument("--lod", type=int, default=0)
+    r.add_argument("--dressed", action="store_true",
+                   help="draw one variant per slot (lit by default) instead of every part (view/dressing.py)")
+    r.add_argument("--dress", action="append", default=[], metavar="SLOT=VARIANT",
+                   help="pick a slot's variant (none = empty, *=V for every slot); implies --dressed (repeatable)")
+    r.add_argument("--item", action="append", default=[], metavar="LOC=ITEM.json",
+                   help="attach a player item at a slot location (head, rhand, 0-15); implies --dressed (repeatable)")
     r.add_argument("--out", default="hdview-out")
     r.add_argument("--name", default=None)
     r.add_argument("--store-min-mb", type=float, default=None,
                    help="outputs of at least this size move into the content store by hash (ASSETKIT_STORE / site store)")
+
+
+def dress_of(a):
+    """The --dressed / --dress / --item choice as a view.dressing.Dress, or None (every part drawn)."""
+    dress, items = getattr(a, "dress", []), getattr(a, "item", [])
+    if not (getattr(a, "dressed", False) or dress or items):
+        return None
+    from . import dressing
+    try:
+        return dressing.Dress.parse(dress, items)
+    except ValueError as e:
+        raise SystemExit(str(e))
 
 
 def batch_cmd(path, log=print):
@@ -118,7 +136,8 @@ def batch_cmd(path, log=print):
         a = build_parser().parse_args(argv)
         if a.cmd != "render":
             raise SystemExit("batch takes render commands, not %s" % a.cmd)
-        key = (a.asset, tuple(a.root), a.lod, a.msaa, a.aniso, a.rig, a.glow_gain, a.track_inputs)
+        key = (a.asset, tuple(a.root), a.lod, a.msaa, a.aniso, a.rig, a.glow_gain, a.track_inputs,
+               tuple(a.dress), tuple(a.item), a.dressed)
         if key not in sessions:
             sessions[key] = Session(a, log)
         sessions[key].a = a
@@ -219,7 +238,7 @@ class Session:
         self.R._skinned.clear()
         self.fs = (None if a.asset.startswith("card:") else
                    vfs.Layered(vfs.parse_roots(a.root), track_inputs=getattr(a, "track_inputs", False)))
-        self.unit = None if self.fs is None else scene.load_unit(self.fs, a.asset, a.lod)
+        self.unit = None if self.fs is None else scene.load_unit(self.fs, a.asset, a.lod, dress=dress_of(a))
 
     def inputs(self) -> list:
         out = [h["path"] for h in self.fs.provenance()] if self.fs is not None else []
@@ -278,6 +297,8 @@ class Session:
             if self.fs.inputs is not None:
                 rep["input_hashes"] = self.fs.inputs
             rep["unit_notes"] = self.unit.notes
+            if getattr(self.unit, "dressed", None):
+                rep["dressed"] = dict(self.unit.dressed)
             rep["clips"] = {n: {"duration": c.duration, "decodable": c.decodable()} for n, c in self.unit.clips.items()}
         rep.update(extra or {})
         return rep

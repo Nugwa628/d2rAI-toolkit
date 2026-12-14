@@ -81,6 +81,9 @@ class Part:
     unit_part: str = ""               # UnitPartComponent.part, used by SpawnObjectEffect
     track_only: bool = False         # posed for an explicitly selected object effect
     attachment: Attachment | None = None
+    visible_layers: int | None = None   # ModelDefinitionComponent.visibleLayers (dressing.py); None: not read
+    hidden_meshes: frozenset = frozenset()   # meshes whose meshRenderLayer the model's mask hides (dressing.hidden_meshes)
+    item: bool = False               # an attached item's model: item layer changes do not rewrite its mask
 
     def draw_groups(self, i: int) -> list:
         """(tri_first, tri_count, textures, params) of each material group of mesh i, in the game's draw order: a mesh's
@@ -109,6 +112,8 @@ class Unit:
     variant_table: object = None                    # unitvariant.VariantTable of the unit JSON, or None
     tracked_fx: list = field(default_factory=list)  # (part name, effect) object effects no mask/strip layer takes: drawn
     #                                               by their ModelInstanceTracking renderers (fx/modeltrack.py, r4-glow)
+    slots: list = field(default_factory=list)       # dressing.Slot of each part slot, when loaded with a Dress
+    dressed: dict = field(default_factory=dict)     # slot name -> chosen variant name ("" none), when loaded with a Dress
 
 
 MIP_DROP = 0   # top mip levels not decoded (a whole-map render far below 1:1 needs none of them; mapview.hd.render sets it)
@@ -205,14 +210,40 @@ def pick_layer_textures(vfs, effect_logical):
     return names, mask, strip
 
 
+HAIR_TABLE = "HairTable"   # texture usage of a StandardHair group's lighting table (formats/d2r_hair.py), mips = its layers
+_HAIR_TABLES = {}          # (vfs id, path, SelfShadowing) -> Texture
+
+
+def hair_table(vfs, hair) -> Texture | None:
+    """The lighting table of a StandardHair material (d2r_hair.HairParams) as the game builds it, cached; None when its
+    ReflectanceTexture is missing or not a 64^3 half-float volume."""
+    from ..formats import d2r_hair
+    if not hair.reflectance or not vfs.exists(hair.reflectance):
+        return None
+    key = (id(vfs), normalise(hair.reflectance), hair.self_shadowing)
+    if key not in _HAIR_TABLES:
+        try:
+            mips = d2r_hair.build_table(vfs.read(hair.reflectance), hair.self_shadowing)
+        except ValueError:
+            return None
+        _HAIR_TABLES[key] = Texture(hair.reflectance, -1, d2r_hair.layers(mips))
+    return _HAIR_TABLES[key]
+
+
 def load_model_part(vfs, logical, name="model", lod=0) -> Part:
     path = _model_path(vfs, logical, lod)
     meshes, sk = gr2.load_meshes(vfs.read(path))
     tex, per_mesh = {}, []
     for m in meshes:
         own = []
-        for maps in [g[2] for g in (getattr(m, "groups", None) or [])] or [m.maps]:
+        groups = getattr(m, "groups", None) or []
+        for gi, maps in enumerate([g[2] for g in groups] or [m.maps]):
             gt = {}
+            hair = (groups[gi][3] if groups else getattr(m, "params", {}) or {}).get("hair")
+            if hair is not None:
+                table = hair_table(vfs, hair)
+                if table is not None:
+                    gt[HAIR_TABLE] = table
             for usage, tl in maps.items():
                 if not vfs.exists(tl):
                     continue
@@ -226,12 +257,15 @@ def load_model_part(vfs, logical, name="model", lod=0) -> Part:
     return Part(name, path, meshes, sk, tex, mesh_textures=per_mesh)
 
 
-def load_unit(vfs, logical, lod=0, track_effect=None, *, equipment=False) -> Unit:
+def load_unit(vfs, logical, lod=0, track_effect=None, *, equipment=False, dress=None) -> Unit:
+    """A unit JSON's parts, skeleton and clips (or one .model alone). `dress` (dressing.Dress): dress it as the game
+    does, one variant per part slot, every chosen attachment and a player's items on their bones, and the mesh layers
+    those items hide and show; None keeps the older load (every model entity, and only items with object effects)."""
     if logical.lower().endswith(".model"):
         part = load_model_part(vfs, logical, "model", lod)
         return Unit(Path(logical).stem, [part])
     u = json.loads(vfs.read(logical).decode("utf-8"))
-    return _load_definition(vfs, logical, u, lod, track_effect, equipment or bool(track_effect))
+    return _load_definition(vfs, logical, u, lod, track_effect, equipment or bool(track_effect), dress=dress)
 
 
 def _albedos(part) -> set:
@@ -251,11 +285,21 @@ def subset_host(parts, sub):
     return None
 
 
-def _load_definition(vfs, logical, u, lod, track_effect, equipment=False):
+def _load_definition(vfs, logical, u, lod, track_effect, equipment=False, dress=None):
+    from . import dressing
     unit = Unit(u.get("name", Path(logical).stem), [])
-    unit.effects = vfx_entities(u)
     item = normalise(logical).startswith("hd/items/")
     entities = [(ent, _components(ent)) for ent in u.get("entities", [])]
+    off = set()
+    if dress is not None and not item:
+        player_class = dressing.player_class_of(logical)
+        unit.slots = dressing.slots_of(u, player_class is not None)
+        chosen = dressing.resolve(unit.slots, dress)
+        unit.dressed = {sl.name: (sl.variants[chosen[sl.name]].name if chosen[sl.name] >= 0 else "") for sl in unit.slots}
+        _on, off = dressing.chosen_entities(unit.slots, chosen)
+        entities = [x for i, x in enumerate(entities) if i not in off]
+    unit.effects = [e for e in vfx_entities(u) if not off or e["name"] not in
+                    {u["entities"][i].get("name", "") for i in off}]
     root_fx = [c["ObjectEffectDefinitionComponent"]["filename"] for _, c in entities
                if item and "UnitRootComponent" in c and "ModelDefinitionComponent" not in c
                and "ObjectEffectDefinitionComponent" in c]
@@ -289,6 +333,8 @@ def _load_definition(vfs, logical, u, lod, track_effect, equipment=False):
             continue
         part.model_key = md["filename"].lower()
         part.unit_part = c.get("UnitPartComponent", {}).get("part", "")
+        part.visible_layers = int(md["visibleLayers"]) if md.get("visibleLayers") is not None else None
+        part.item = item
         unit.parts.append(part)
         if item:
             unit.tracked_fx.extend((name, effect) for effect in root_fx)
@@ -388,45 +434,88 @@ def _load_definition(vfs, logical, u, lod, track_effect, equipment=False):
     unit.variant_table = unitvariant.load_table(vfs, u)
     if unit.variant_table is not None:
         unit.variant = unitvariant.choose(unit.variant_table)
-    if equipment and not item:
+    if (equipment or dress is not None) and not item:
         skeleton = full or next((p.skeleton for p in unit.parts if p.skeleton is not None), None)
         if skeleton is not None:
-            _load_equipment(vfs, unit, entities, skeleton, lod, track_effect)
+            _load_equipment(vfs, unit, entities, skeleton, lod, track_effect, dress=dress, logical=logical, doc=u)
+    if dress is not None and not item and dress.layers:
+        _apply_layers(unit)
     return unit
 
 
-def _load_equipment(vfs, unit, entities, skeleton, lod, track_effect):
-    """Add rigid equipment with authored object effects. Pose it on the wearer's attachment bone."""
+def _apply_layers(unit):
+    """The masks of a dressed unit: every chosen item's layer change on the character's models (never on another
+    item's), then each model's meshes by meshRenderLayer (dressing.py). A model that names no visibleLayers draws whole."""
+    from . import dressing
+    changes = getattr(unit, "_layer_changes", [])
+    for part in unit.parts:
+        if part.visible_layers is None:
+            continue
+        mask = dressing.model_mask(part.visible_layers, changes, part.item)
+        part.hidden_meshes = frozenset(dressing.hidden_meshes(part.meshes, mask))
+
+
+def _load_equipment(vfs, unit, entities, skeleton, lod, track_effect, dress=None, logical="", doc=None):
+    """Add rigid equipment, posed on the wearer's attachment bone. Without a Dress: only items with authored object
+    effects that name their bone. With one: every chosen attachment (an empty overrideBoneName takes the slot's default
+    bone), then a player's items by attach location; each item's layer change is kept for _apply_layers."""
     from ..fx.context import _bone_index, _euler_xf
+    from . import dressing
+
+    player_class = dressing.player_class_of(logical) if dress is not None else None
+    unit._layer_changes = []
+
+    def attach(name, path, bone, xf, unit_part):
+        if not normalise(path).startswith("hd/items/") or not vfs.exists(path):
+            if dress is not None:
+                unit.notes.append(f"{name}: item {path} not found")
+            return
+        idoc = json.loads(vfs.read(path).decode("utf-8"))
+        if dress is None and not any("ObjectEffectDefinitionComponent" in _components(e)
+                                     for e in idoc.get("entities", [])):
+            return
+        try:
+            bone_index = _bone_index(skeleton, bone)
+        except KeyError as exc:
+            unit.notes.append(f"{name}: {exc.args[0]}")     # D2R matches bones exactly: the item rides nothing
+            return
+        equipment = _load_definition(vfs, path, idoc, lod, track_effect)
+        attachment = Attachment(skeleton, bone_index, xf)
+        for part in equipment.parts:
+            part.name = f"{name}:{part.name}"
+            part.unit_part = unit_part
+            part.attachment = attachment
+            part.item = True
+            unit.parts.append(part)
+        unit.tracked_fx.extend((f"{name}:{part}", effect) for part, effect in equipment.tracked_fx)
+        unit.notes.extend(f"{name}: {note}" for note in equipment.notes)
+        if dress is not None:
+            unit._layer_changes.append(dressing.item_rules(idoc).layer_change_for(player_class))
 
     for ent, components in entities:
         name = ent.get("name", "part")
         att = components.get("UnitAttachmentComponent", {})
-        path, bone = att.get("filename", ""), att.get("overrideBoneName")
-        if not normalise(path).startswith("hd/items/") or not bone or att.get("orientTowardBoneName"):
+        if not att or att.get("orientTowardBoneName"):
             continue
-        if not vfs.exists(path):
+        part_name = att.get("part") or components.get("UnitPartComponent", {}).get("part", "")
+        bone = att.get("overrideBoneName") or (dressing.default_attach_bone(dressing.slot_location(part_name))
+                                               if dress is not None else "")
+        if not bone:
             continue
-        doc = json.loads(vfs.read(path).decode("utf-8"))
-        if not any("ObjectEffectDefinitionComponent" in _components(ent) for ent in doc.get("entities", [])):
-            continue
-        try:
-            bone_index = _bone_index(skeleton, bone)
-        except KeyError as exc:
-            unit.notes.append(f"{name}: {exc.args[0]}")
-            continue
-        equipment = _load_definition(vfs, path, doc, lod, track_effect)
         tr = att.get("attachmentTransform") or {}
         xf = _euler_xf(tr.get("translation"), tr.get("rotation"))
         xf[:3, :3] *= [float((tr.get("scale") or {}).get(axis, 1)) for axis in "xyz"]
-        attachment = Attachment(skeleton, bone_index, xf)
-        for part in equipment.parts:
-            part.name = f"{name}:{part.name}"
-            part.unit_part = att.get("part") or components.get("UnitPartComponent", {}).get("part", "")
-            part.attachment = attachment
-            unit.parts.append(part)
-        unit.tracked_fx.extend((f"{name}:{part}", effect) for part, effect in equipment.tracked_fx)
-        unit.notes.extend(f"{name}: {note}" for note in equipment.notes)
+        attach(name, att.get("filename", ""), bone, xf, part_name)
+    if dress is None or player_class is None:
+        return
+    defaults = dressing.default_attach_transforms(doc or {})
+    for loc, path in sorted(dress.items.items()):
+        if not vfs.exists(path):
+            unit.notes.append(f"item {loc}: {path} not found")
+            continue
+        rules = dressing.item_rules(json.loads(vfs.read(path).decode("utf-8")))
+        xf = dressing.attach_matrix(dressing.player_item_transform(rules, defaults, player_class, loc))
+        attach(f"item{loc}", path, dressing.default_attach_bone(loc), xf, dressing.SLOTS[loc] if loc < 8 else "")
 
 
 # ---- classic card ---------------------------------------------------------------------------------------------------------------

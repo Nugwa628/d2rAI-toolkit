@@ -229,6 +229,7 @@ class Draw:
     emissive: float = 0.0                               # EmissiveIntensity: albedo x (1 - ORM a) x this, added
     terrain: dict | None = None                         # splat ground: {"p3": (x, z, w, h), "p4": (repeat, layers, sharp)}
     variant: np.ndarray | None = None                   # unitvariant.Choice.pack(): KTINT recolour of the albedo (r3-unitmat)
+    hair: object = None                                 # bind group 2 of a StandardHair draw (shaders.wgsl fs_hair)
 
 
 @dataclass
@@ -361,6 +362,27 @@ class Renderer:
             depth_stencil={"format": "depth32float", "depth_write_enabled": True, "depth_compare": "less"},
             multisample={"count": self.msaa},
             fragment={"module": mod, "entry_point": "fs_terrain", "targets": [{"format": "rgba16float"}]})
+        # hair (shaders.wgsl fs_hair, formats/d2r_hair.py): bind group 2 = its numbers, HRT, flow and the lighting table
+        self.bgl_h = self.device.create_bind_group_layout(entries=[
+            {"binding": 0, "visibility": T.FRAGMENT, "buffer": {"type": "uniform"}},
+            {"binding": 1, "visibility": T.FRAGMENT, "texture": tex},
+            {"binding": 2, "visibility": T.FRAGMENT, "texture": tex},
+            {"binding": 3, "visibility": T.FRAGMENT, "texture": arr},
+            {"binding": 4, "visibility": T.FRAGMENT, "sampler": {"type": "filtering"}}])
+        lay_h = self.device.create_pipeline_layout(bind_group_layouts=[self.bgl, self.shadow.bgl, self.bgl_h])
+
+        def hair_pipe(blend, depth_write, compare):
+            return self.device.create_render_pipeline(
+                layout=lay_h, vertex={"module": mod, "entry_point": "vs", "buffers": vb},
+                primitive={"topology": "triangle-list", "cull_mode": "none"},
+                depth_stencil={"format": "depth32float", "depth_write_enabled": depth_write, "depth_compare": compare},
+                multisample={"count": self.msaa},
+                fragment={"module": mod, "entry_point": "fs_hair",
+                          "targets": [{"format": "rgba16float", **({"blend": blend} if blend else {})}]})
+        self.p_hair = hair_pipe(None, True, "less")
+        self.p_hair_blend = hair_pipe(over, False, "less-equal")
+        self.hair_sampler = self.device.create_sampler(address_mode_u="repeat", address_mode_v="repeat",
+                                                       mag_filter="linear", min_filter="linear", mipmap_filter="nearest")
         self.clamp_sampler = self.device.create_sampler(address_mode_u="clamp-to-edge", address_mode_v="clamp-to-edge",
                                                         mag_filter="linear", min_filter="linear", mipmap_filter="linear")
         self.sampler = self.device.create_sampler(address_mode_u="repeat", address_mode_v="repeat", mag_filter="linear",
@@ -396,6 +418,39 @@ class Renderer:
             self.device.queue.write_texture({"texture": t, "mip_level": i, "origin": (0, 0, 0)}, m.tobytes(),
                                             {"offset": 0, "bytes_per_row": mw * 4, "rows_per_image": mh}, (mw, mh, 1))
         return t.create_view()
+
+    def hair_texture(self, table):
+        """The 2d-array view of a hair lighting table (scene.hair_table: mips = d2r_hair.layers, [mip] (64, n, n, 4)),
+        rgba16float, uploaded once."""
+        key = (id(table.mips[0]), "hair")
+        if key not in self._tex:
+            wgpu = self.wgpu
+            layers, n0 = table.mips[0].shape[0], table.mips[0].shape[1]
+            t = self.device.create_texture(size=(n0, n0, layers), format="rgba16float",
+                                           usage=wgpu.TextureUsage.TEXTURE_BINDING | wgpu.TextureUsage.COPY_DST,
+                                           mip_level_count=len(table.mips), dimension="2d")
+            for i, m in enumerate(table.mips):
+                n = m.shape[1]
+                self.device.queue.write_texture({"texture": t, "mip_level": i, "origin": (0, 0, 0)},
+                                                np.ascontiguousarray(m, np.float16).tobytes(),
+                                                {"offset": 0, "bytes_per_row": n * 8, "rows_per_image": n}, (n, n, layers))
+            self._tex[key] = (table.mips[0], t.create_view(dimension="2d-array"))
+        return self._tex[key][1]
+
+    def _hair_bind(self, prm, tx, fringe):
+        """Bind group 2 of a StandardHair draw (None without its table)."""
+        from .scene import HAIR_TABLE
+        hp = prm.get("hair")
+        if hp is None or HAIR_TABLE not in tx:
+            return None
+        h = np.array([hp.root_influence, hp.height_influence, hp.thickness, hp.diffuse,
+                      hp.specular, float("HRTTexture" in tx), float("FlowTexture" in tx), float(fringe)], np.float32)
+        ub = self.device.create_buffer_with_data(data=h.tobytes(), usage=self.wgpu.BufferUsage.UNIFORM)
+        view = lambda u: self.texture(tx[u].mips) if u in tx else self.default("alb")   # noqa: E731
+        return self.device.create_bind_group(layout=self.bgl_h, entries=[
+            {"binding": 0, "resource": {"buffer": ub, "offset": 0, "size": ub.size}},
+            {"binding": 1, "resource": view("HRTTexture")}, {"binding": 2, "resource": view("FlowTexture")},
+            {"binding": 3, "resource": self.hair_texture(tx[HAIR_TABLE])}, {"binding": 4, "resource": self.hair_sampler}])
 
     def texture_array(self, layers, srgb=False):
         """A 2d-array view of equally sized mip chains (one list of mips per layer)."""
@@ -494,7 +549,10 @@ class Renderer:
                              "unsupported_parts": pose.unsupported}
                 if poser is None and clip and clip not in unit.clips:
                     prep.notes.append("clip %s not in the unit's clips %s: rest pose" % (clip, sorted(unit.clips)))
+            hidden = getattr(part, "hidden_meshes", ())
             for mi, m in enumerate(part.meshes):
+                if mi in hidden:            # its meshRenderLayer is off in the model's mask (view/dressing.py)
+                    continue
                 sk_key = (id(m), None if pose is None else hash(pose.worlds.tobytes()))
                 hit = self._skinned.get(sk_key)
                 if hit is None or hit[0] is not m:   # id() is reused once a mesh is freed: keep the mesh, check it
@@ -552,7 +610,12 @@ class Renderer:
         prep.draws.append(Draw(vbuf, n, ub, bind, layers, float(prm.get("alpha_cut", 0.0)), Pw[tris], uvt,
                                m.name, part.name,
                                tx["AlbedoTexture"].logical if "AlbedoTexture" in tx else "", lnames,
-                               light_class=light_class, blend=float(prm.get("blend", 0.0)), emissive=emis, variant=kt))
+                               light_class=light_class, blend=float(prm.get("blend", 0.0)), emissive=emis, variant=kt,
+                               hair=self._hair_bind(prm, tx, False)))
+        if prep.draws[-1].hair is not None:      # the strands under the cut: a sorted blend stands in for the game's OIT
+            prep.draws.append(Draw(vbuf, n, self._ubuf(), bind, [], 0.0, Pw[tris], uvt, m.name, part.name,
+                                   prep.draws[-1].material, [], light_class=light_class, blend=1.0,
+                                   hair=self._hair_bind(prm, tx, True)))
 
     def _prepare_card(self, unit, cam, prep):
         c = unit.card
@@ -683,12 +746,19 @@ class Renderer:
                 rp.draw(dr.count)
         rp.set_pipeline(self.p_main)
         rp.set_bind_group(1, self.shadow.bind)
+        lit = pid == PASSES["lit"]
         for dr in prep.draws:
             if dr.terrain or dr.blend > 0.0 or getattr(dr, "cast_only", False):   # cast_only: shadow maps only
                 continue
+            hair = lit and getattr(dr, "hair", None) is not None
+            if hair:                             # StandardHair: fs_hair (other passes draw it as any model)
+                rp.set_pipeline(self.p_hair)
+                rp.set_bind_group(2, dr.hair)
             rp.set_bind_group(0, dr.bind)
             rp.set_vertex_buffer(0, dr.vbuf)
             rp.draw(dr.count)
+            if hair:
+                rp.set_pipeline(self.p_main)
         if occ:
             rp.set_pipeline(self.p_main if occ_main else self.p_depth)
             rp.set_bind_group(1, self.shadow.bind)
@@ -698,12 +768,17 @@ class Renderer:
                 rp.draw(dr.count)
         if ao is not None:
             self._ao_multiply(rp, ao, wp, h)
-        bl = [dr for dr in prep.draws if dr.blend > 0.0 and not dr.terrain and not getattr(dr, "cast_only", False)]
+        bl = [dr for dr in prep.draws if dr.blend > 0.0 and not dr.terrain and not getattr(dr, "cast_only", False)
+              and (lit or getattr(dr, "hair", None) is None)]    # a hair fringe only in the lit pass
         if bl:                                  # back to front (camera.depth grows towards the camera)
             dk = [float(cam.depth(dr.world.reshape(-1, 3)).mean()) for dr in bl]
-            rp.set_pipeline(self.p_blend)
             rp.set_bind_group(1, self.shadow.bind)
             for _d, dr in sorted(zip(dk, bl), key=lambda t: t[0]):
+                if getattr(dr, "hair", None) is not None:
+                    rp.set_pipeline(self.p_hair_blend)
+                    rp.set_bind_group(2, dr.hair)
+                else:
+                    rp.set_pipeline(self.p_blend)
                 rp.set_bind_group(0, dr.bind)
                 rp.set_vertex_buffer(0, dr.vbuf)
                 rp.draw(dr.count)

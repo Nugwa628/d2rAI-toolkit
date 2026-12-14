@@ -1,7 +1,7 @@
 # Third-party code and tools in assetkit
 
 This list covers `assetkit/` (the HD model viewer, its browser page, the CASC cache, the sign-off wrapper, the MCP server,
-the map tools, the HD particle effects tools `fx/` and the D2R format modules). Every entry is MIT-compatible. Add an entry whenever code from elsewhere is
+the map tools, the HD particle effects tools `fx/` and the D2R format modules). Every entry is MIT-compatible (MIT, or BSD-3-Clause where it says so). Add an entry whenever code from elsewhere is
 ported or bundled. assetkit bundles no binary, no model weights and no game or mod art.
 
 ## Ported code (`view/`)
@@ -83,6 +83,21 @@ No third-party file is copied; these parts are written after the named sources, 
 - The 2D simplex noise of `fs_water` (as the game's `ps_water_p` inlines it): Ashima Arts' webgl-noise by Ian McEwan
   and Stefan Gustavson, Copyright (c) 2011 Ashima Arts and Stefan Gustavson, MIT,
   <https://github.com/ashima/webgl-noise>; written from the game shader's disassembly, which follows it.
+
+## Ported code (hair shading and character dressing, BSD-3-Clause)
+
+- Hair shading (`formats/d2r_hair.py`, the `fs_hair` block of `view/shaders.wgsl`, the hair pipelines of `view/gpu.py`):
+  the hair lighting table (`BuildMip`, the self-shadowing keep factor, the 64x64x64 RGBA16F volume) and the
+  StandardHair pixel rule (`cs_generate_hair_mips_c`, root/height influence, thickness, wrap lighting, the fringe pass),
+  ported from WhiteoutFlakes by Fernando Sahmkow, <https://github.com/FernandoS27/WhiteoutFlakes> @e45af1a. The numpy
+  table matches a compiled copy of its C++ `BuildMip` to a relative error of 1.1e-7.
+- Character dressing (`view/dressing.py`, the dress path of `view/scene.py`): the default variant per slot, the slot
+  locations and their default attach bones, ChangeMeshLayersOnAttachComponent layer changes, the item transform
+  precedence and the attach rotation order, ported from WhiteoutFlakes @e45af1a and its library WhiteoutLib @9c73a4e
+  (same author and licence). WhiteoutFlakes reads these rules from D2R.exe; the addresses it names are kept in the code.
+- Licence: BSD-3-Clause, Copyright (c) 2026, Fernando Sahmkow, with its AI-Derived Works Notice (code derived from it with
+  AI tools counts as a derivative work and must keep the notice). Both texts are reproduced in full in
+  [LICENSE.whiteoutflakes](LICENSE.whiteoutflakes); keep that file with any copy of the ported files.
 
 ## Ported code (`formats/`)
 
