@@ -16,6 +16,7 @@
   <img alt="Python 3.12+" src="https://img.shields.io/badge/python-3.12%2B-3776ab?logo=python&logoColor=white">
   <img alt="D2R 3.3" src="https://img.shields.io/badge/D2R-3.3-8b1a1a">
   <img alt="Windows" src="https://img.shields.io/badge/platform-Windows-0078d4">
+  <a href="docs/linux.md"><img alt="Linux (Proton)" src="https://img.shields.io/badge/Linux-Proton-fcc624?logo=linux&logoColor=black"></a>
 </p>
 
 <p align="center">
@@ -147,6 +148,8 @@ You need Windows, an installed D2R 3.3, Python 3.12+, git, and Visual Studio wit
 `python` on Windows may be the Microsoft Store stub. If D2R is not in the default folder
 (`C:\Program Files (x86)\Diablo II Resurrected`), set `MODKIT_GAME` to its folder first:
 `$env:MODKIT_GAME = "D:\Games\Diablo II Resurrected"`.
+
+On Linux the Python tools run natively and the game runs under Proton: see [docs/linux.md](docs/linux.md).
 
 ```powershell
 # 1. Get the toolkit (with its CascLib and PluginSDK submodules)
@@ -393,7 +396,7 @@ py -3 tools\check_public.py --no-history  # files only
 
 | What | Why |
 |---|---|
-| Windows 10 or 11 | D2R, D2RLoader and the native tools are Windows-only |
+| Windows 10 or 11, or Linux with Proton ([docs/linux.md](docs/linux.md)) | D2R, D2RLoader and the native tools are Windows programs; on Linux they run under Proton and the Python tools run natively |
 | Diablo II: Resurrected **3.3** (Battle.net or Steam) | The game files the mod is built from |
 | Python **3.12+** (`py -3`) | `modkit` and every script (standard library only) |
 | git, Visual Studio with the C++ workload, CMake **on `PATH`** (3.20+, 3.29+ for plugins; VS's bundled CMake in `Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin` works) | CascLib (`tools\build_casclib.ps1`), plugins (`plugin-template\build.ps1`) and the downloader |
@@ -412,7 +415,8 @@ We'd rather tell you now than have you find out later:
   addresses must be found again ([engine-re.md](knowledge/engine-re.md)).
 - The plugin template is a starting point, not a framework. Engine work still needs care and Ghidra.
 - No classic MPQ/DC6/DCC conversion pipeline: art goes in as PNGs and becomes D2R sprites.
-- Windows only. Parts of `modkit` run elsewhere, but the game and the native tools don't.
+- Windows first. On Linux the game, D2RLoader and plugins run under Proton, one Wine prefix per test copy, and the
+  Python tools run natively ([docs/linux.md](docs/linux.md)). Visual Studio builds stay on Windows.
 
 ## FAQ
 
@@ -483,13 +487,17 @@ Facts about the engine are the most valuable thing you can add: say which build,
 - [CascLib](https://github.com/ladislav-zezula/CascLib), for reading the game's storage.
 - The [LZMA SDK](https://www.7-zip.org/sdk.html) (public domain), used by the downloader.
 - [Ghidra](https://github.com/NationalSecurityAgency/ghidra), the reverse engineering suite behind the engine work.
+- [synpoox/d2rAI-toolkit](https://github.com/synpoox/d2rAI-toolkit), the continuation of this toolkit merged back in:
+  assetkit, 3D monster authoring, expanded `game_ctl`/QA testing and D2R 1.4.0 notes.
+- [WhiteoutFlakes](https://github.com/FernandoS27/WhiteoutFlakes) by Fernando Sahmkow (BSD-3-Clause), for the HD
+  viewer's hair shading and character dressing rules ([licence](assetkit/LICENSE.whiteoutflakes)).
 - Built from lessons learned porting a large overhaul mod to D2R, and from the modding community's decades of
   table documentation.
 
 ## License
 
 [MIT](LICENSE) © Nugwa628 and contributors. Third-party code in submodules and `downloader/third_party/` keeps its
-own license.
+own license; ported code is listed in [third_party/README.md](third_party/README.md).
 
 ---
 
