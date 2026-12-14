@@ -10,9 +10,9 @@ gate uses the locks and CPU load. Linux waits when a reading reaches its limit.
 
   python -m assetkit.gpugate [--locks GLOB ...] [--gpu-max 20] [--cpu-max 60]     prints the reading, exit 0 = free, 1 = busy
 
-Lock globs: the arguments, else the environment variable HDKIT_LOCK_GLOBS (os.pathsep separated), else `lock_globs()` of
-an optional module `hdkit_site` (the site adapter of the repository assetkit lives in), else none. Any existing path that
-matches a glob counts as a held lock.
+Lock globs: the arguments, else the environment variable ASSETKIT_LOCK_GLOBS (old HDKIT_LOCK_GLOBS; os.pathsep
+separated), else `lock_globs()` of a custom site adapter (`assetkit_site`), else every lock in the [locks] table of
+assetkit.toml (assetkit/site.py), else none. Any existing path that matches a glob counts as a held lock.
 """
 import argparse
 import csv
@@ -167,7 +167,10 @@ def read_linux(samples: int = 5, every: float = 0.4, drm_glob: str = DRM_GLOB, p
 
 
 def default_lock_globs() -> list:
-    env = os.environ.get("HDKIT_LOCK_GLOBS")
+    """ASSETKIT_LOCK_GLOBS (old HDKIT_LOCK_GLOBS), else a site adapter's own lock_globs(), else every lock of assetkit
+    site's [locks] table: the GPU is shared, so a run on any game folder keeps a GPU job waiting."""
+    from assetkit._compat import env_get
+    env = env_get("ASSETKIT_LOCK_GLOBS")
     if env:
         return [g for g in env.split(os.pathsep) if g]
     try:
@@ -175,7 +178,9 @@ def default_lock_globs() -> list:
         site = _site.adapter()
     except ImportError:
         return []
-    return list(site.lock_globs())
+    if hasattr(site, "lock_globs"):
+        return list(site.lock_globs())
+    return [_site._path(g) for d, g in _site.load()["locks"].items() if g and d != "globs"]
 
 
 def held_locks(globs) -> list:
@@ -221,7 +226,7 @@ def wait_free(globs=None, gpu_max=20.0, cpu_max=60.0, every=60.0, most=None, log
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m assetkit.gpugate", description=__doc__.split("\n")[0])
-    ap.add_argument("--locks", nargs="*", default=None, help="lock globs (default: HDKIT_LOCK_GLOBS / hdkit_site)")
+    ap.add_argument("--locks", nargs="*", default=None, help="lock globs (default: ASSETKIT_LOCK_GLOBS / the site [locks] table)")
     ap.add_argument("--gpu-max", type=float, default=20.0)
     ap.add_argument("--cpu-max", type=float, default=60.0)
     a = ap.parse_args(argv)

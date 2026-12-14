@@ -105,8 +105,8 @@ class CheckOnLinux(unittest.TestCase):
             lock = Path(root, "game.lock.5")
             lock.mkdir()
             config = Path(root, "assetkit.json")
-            config.write_text(json.dumps({"locks": {"globs": [str(Path(root, "game.lock*"))]}}), encoding="utf-8")
-            with mock.patch.dict(os.environ, {"HDKIT_CONFIG": str(config), "HDKIT_LOCK_GLOBS": ""}), \
+            config.write_text(json.dumps({"locks": {str(Path(root, "slot-5")): str(Path(root, "game.lock.5"))}}), encoding="utf-8")
+            with mock.patch.dict(os.environ, {"ASSETKIT_CONFIG": str(config), "ASSETKIT_LOCK_GLOBS": "", "HDKIT_LOCK_GLOBS": ""}), \
                     mock.patch.object(gpugate.sys, "platform", "linux"), \
                     mock.patch.object(gpugate, "read_linux", side_effect=lambda: read_linux(samples=1, drm_glob=fs.glob)) as read, \
                     mock.patch.object(os, "getloadavg", return_value=(3, 0, 0), create=True), \
