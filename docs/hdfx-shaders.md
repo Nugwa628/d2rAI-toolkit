@@ -5,7 +5,7 @@ Lane shaders of the hdfx work (`docs/hdfx.md`). Ground truth for `view/fx.wgsl`:
 read in the decrypted D2R image (build 93847). Every formula below is from the disassembly, not guessed. Open
 points are marked **open**.
 
-Tools: `hdkit/fx/shad.py` (container reader, permutation index, `uber_keywords`). The disassembly (`.asm`/`.glsl` per
+Tools: `assetkit/fx/shad.py` (container reader, permutation index, `uber_keywords`). The disassembly (`.asm`/`.glsl` per
 permutation, and the permutation survey) was made with vkd3d-shader 2.2 (`vkd3d-compiler`, LGPL-2.1) and SPIRV-Cross
 (Apache-2.0), run as outside programs on the reader's output; neither is bundled, and the dumps (game code) are not in
 this repository.
@@ -91,7 +91,7 @@ picks one of two engine sampler states (1 in 97% of renderers; **open**: which i
 
 Samplers bias the material maps (not all: section 2.1) by `cb10[13].y + cb4[6].y` (global + material mip bias).
 
-### 2.1 Mip bias (lane r3-mipbias, `hdkit/fx/mipbias.py`)
+### 2.1 Mip bias (lane r3-mipbias, `assetkit/fx/mipbias.py`)
 
 `EnableMipBiasing` is an editor switch only: the string is not in D2R's image. Every material reader stores
 `General.MipBias` (0 when absent) at material +0x1ec unconditionally (Uber 0x14102cf08, Default 0x141014335, Liquid
@@ -474,7 +474,7 @@ The kind-5 class reader (0x14101c4e0) reads the decal layers (`Decal.DiffuseMap/
 `ApplyToAlbedo/Normal/Occlusion/Roughness/Metalness` at +0x258..0x25c, `Emissive` flag 4) and nothing of the light's
 colour or range: those are particle inputs consumed by the `_pksi_vv*` hooks (lane vm's `SimState.lights`).
 
-**Decals as the game draws them** (lane r3-decal; code and CPU reference `hdkit/fx/decal.py`, tests
+**Decals as the game draws them** (lane r3-decal; code and CPU reference `assetkit/fx/decal.py`, tests
 `tests/test_hdfx_decal.py`). There is no decal shader: `ps_terrain` (and `ps_models_p` for draws with cb2[20].x bit 16)
 walks a clustered decal list (t4 per-tile count `& 63`, t5 indices, t8 seven float4 per decal) and blends the surface
 *material* before lighting it.
@@ -517,7 +517,7 @@ numeric conversion (dt -> 0) and froze them (clawviper, vilechild); `vm.as_lanes
 
 ## 14. Colour variants (COLOR_VARIANT; lane r3-colorvariant)
 
-Implemented in `hdkit/fx/colorvariant.py` (render hook `FxRenderer._color_variant`, WGSL `color_variant`). Read from the
+Implemented in `assetkit/fx/colorvariant.py` (render hook `FxRenderer._color_variant`, WGSL `color_variant`). Read from the
 shaders (`ps_popcorn_uber_billboard_p` #144, `ps_popcorn_uber_mesh_p` #96/#108, `ps_popcorn_mesh_p` #32/#34, VS
 `vs_popcorn_uber_billboard_v` #16) and D2R.exe (the 6ab3782c dump, decompiled):
 
@@ -550,4 +550,3 @@ shaders (`ps_popcorn_uber_billboard_p` #144, `ps_popcorn_uber_mesh_p` #96/#108, 
   quantised 8 bits a channel, packed r + 256 g + 65536 b) in `dist.z`; the VS hands both to the PS in the flat VOut `cv`
   (location 15); the contribution is the uniform `xv.x` (float 256). The table comes through the renderer's vfs
   (`--root casc`); without it every entry is identity and a note says so.
-

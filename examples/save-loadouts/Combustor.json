@@ -1,0 +1,42 @@
+{
+ "description": "Level 99 Combustion Sorceress with endgame mapping gear: uniques with picked rolls, set items, a rare ring, corruptions (including sockets), Rainbow Facets in sockets, class Torch",
+ "class": "Sorceress",
+ "name": "Combustor",
+ "level": 99,
+ "progress": "all",
+ "stats": {"strength": 156, "dexterity": 25, "vitality": 354, "energy": 35},
+ "skills": {
+  "Fire Bolt": 1, "Warmth": 7, "Inferno": 1, "Blaze": 1, "Fire Ball": 20, "Combustion": 20, "Fire Mastery": 20,
+  "Meteor": 20, "Telekinesis": 1, "Teleport": 1, "Frozen Armor": 1, "Static Field": 1,
+  "Lesser Hydra": 1, "Fire Wall": 1, "Enchant": 1, "Hydra": 1
+ },
+ "items": [
+  {"unique": "Mang Song's Lesson", "slot": "right_hand", "rolls": {"pierce-fire": 20, "regen-mana": 30},
+   "corrupted": {"sockets": 6},
+   "sockets": [
+    {"unique": "Rainbow Facet", "rolls": {"death-skill": "Meteor", "pierce-fire": 5, "extra-fire": 5}},
+    {"unique": "Rainbow Facet", "rolls": {"death-skill": "Meteor", "pierce-fire": 5, "extra-fire": 5}},
+    {"unique": "Rainbow Facet", "rolls": {"levelup-skill": "Blaze", "pierce-fire": 5, "extra-fire": 5}},
+    {"unique": "Rainbow Facet", "rolls": {"levelup-skill": "Blaze", "pierce-fire": 5, "extra-fire": 5}},
+    "Ist", "Ist"]},
+  {"unique": "Ormus' Robes", "slot": "torso", "rolls": {"sorc-skill-rand-ctc": "Combustion", "extra-fire": 15},
+   "corrupted": {"mods": {"cast1": 20}}},
+  {"unique": "Harlequin Crest", "slot": "head", "rolls": {"mag%": 50, "red-dmg%": 6}, "corrupted": {"sockets": 2},
+   "sockets": ["Um", "Um"]},
+  {"set": "Tal Rasha's Adjudication", "slot": "neck"},
+  {"set": "Tal Rasha's Fire-Spun Cloth", "slot": "belt"},
+  {"unique": "Magefist", "slot": "gloves"},
+  {"unique": "Sandstorm Trek", "slot": "feet"},
+  {"unique": "The Stone of Jordan", "slot": "right_ring"},
+  {"rare": "Ring", "slot": "left_ring", "mods": {"cast2": 10, "str": 15, "res-all": 11, "mana": 60}},
+  {"unique": "Hellfire Torch", "rolls": {"randclassskill1": "Sorceress", "vit": 60, "enr": 20, "res-all": 20}, "at": [9, 4]},
+  {"unique": "Annihilus", "rolls": {"vit": 60, "enr": 20, "res-all": 20, "addxp": 10},
+   "corrupted": {"mods": {"allskills": 1}}, "at": [9, 6]},
+  {"magic": "Grand Charm", "prefix": "Burning", "at": [0, 4]},
+  {"magic": "Grand Charm", "prefix": "Burning", "at": [1, 4]},
+  {"magic": "Grand Charm", "prefix": "Burning", "at": [2, 4]},
+  {"magic": "Small Charm", "prefix": "Shimmering", "rolls": {"res-all": 5}, "at": [0, 7]},
+  {"magic": "Small Charm", "prefix": "Shimmering", "rolls": {"res-all": 5}, "at": [1, 7]}
+ ],
+ "belt": "Full Rejuv Potion"
+}

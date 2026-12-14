@@ -45,6 +45,7 @@ if __name__ == "__main__":
     sys.modules.setdefault("game_checks", sys.modules["__main__"])
 import game_ctl  # noqa: E402
 import game_slots  # noqa: E402
+import slot_registry  # noqa: E402
 import testing_config as tc  # noqa: E402
 
 
@@ -137,10 +138,12 @@ class Result:
     duration_s: float = 0.0
     screenshots: list = field(default_factory=list)
     log: list = field(default_factory=list)
+    actions: list = field(default_factory=list)
 
     def as_dict(self) -> dict:
         return {"name": self.name, "tags": list(self.tags), "status": self.status, "message": self.message,
-                "duration_s": round(self.duration_s, 3), "screenshots": self.screenshots, "log": self.log}
+                "duration_s": round(self.duration_s, 3), "screenshots": self.screenshots, "log": self.log,
+                "actions": action_rows(self.actions)}
 
 
 @dataclass
@@ -152,6 +155,11 @@ class RunReport:
     finished: str = ""
     duration_s: float = 0.0
     results: list = field(default_factory=list)
+    exit_codes: dict = field(default_factory=dict)  # pid -> game exit code, read when the run stopped the game
+    stop_error: str = ""  # set when the game could not be stopped
+    startup_s: float = 0.0
+    elapsed_s: float = 0.0
+    actions: list = field(default_factory=list)  # runner setup and cleanup, outside checks
 
     @property
     def counts(self) -> dict:
@@ -162,20 +170,28 @@ class RunReport:
 
     @property
     def exit_code(self) -> int:
-        return 1 if self.counts["fail"] else 0
+        return 1 if self.counts["fail"] or self.stop_error else 0
 
     def as_dict(self) -> dict:
         return {"run_id": self.run_id, "slot": self.slot, "started": self.started, "finished": self.finished,
-                "duration_s": round(self.duration_s, 3), "counts": self.counts,
+                "duration_s": round(self.duration_s, 3), "startup_s": round(self.startup_s, 3),
+                "elapsed_s": round(self.elapsed_s, 3), "counts": self.counts,
+                "exit_codes": {str(p): (None if c is None else hex(c)) for p, c in self.exit_codes.items()},
+                "stop_error": self.stop_error, "actions": action_rows(self.actions),
                 "results": [r.as_dict() for r in self.results]}
 
     def summary(self) -> str:
         c = self.counts
         lines = [f"Run {self.run_id} on slot {self.slot}: {c['pass']} passed, {c['fail']} failed, "
-                 f"{c['skip']} skipped ({self.duration_s:.1f} s)"]
+                 f"{c['skip']} skipped ({self.duration_s:.1f} s active, {self.startup_s:.1f} s startup, "
+                 f"{self.elapsed_s:.1f} s elapsed)"]
         for r in self.results:
             lines.append(f"{r.status.upper():<5} {r.name}  ({r.duration_s:.1f} s)" + (f"  {r.message}" if r.message else ""))
             lines.extend(f"        screenshot: {s}" for s in r.screenshots)
+        if self.exit_codes:
+            lines.append("exit codes: " + ", ".join(f"{p}={'unknown' if c is None else hex(c)}" for p, c in self.exit_codes.items()))
+        if self.stop_error:
+            lines.append(f"FAIL  stop: {self.stop_error}")
         return "\n".join(lines) + "\n"
 
     def write(self) -> None:
@@ -243,6 +259,39 @@ class Runner:
         self.started_game = False
 
 
+class TimedGame:
+    """Record the Game calls made by a check, including those made by its helpers."""
+
+    def __init__(self, game, actions: list):
+        self._game, self._actions = game, actions
+
+    def __getattr__(self, name):
+        target = getattr(self._game, name)
+        if name.startswith("_") or not callable(getattr(game_ctl.Game, name, None)) or not callable(target):
+            return target
+
+        def timed(*args, **kwargs):
+            started = time.monotonic()
+            error = None
+            try:
+                return target(*args, **kwargs)
+            except BaseException as exc:
+                error = type(exc).__name__
+                raise
+            finally:
+                seconds = time.monotonic() - started
+                try:
+                    arguments = json.loads(json.dumps({"args": args, "kwargs": kwargs}, default=repr))
+                except (TypeError, ValueError):
+                    arguments = {"args": list(map(repr, args)), "kwargs": {key: repr(value) for key, value in kwargs.items()}}
+                self._actions.append({"action": name, **arguments, "duration_s": seconds, "error": error})
+        return timed
+
+
+def action_rows(actions: list) -> list:
+    return [{**action, "duration_s": round(action["duration_s"], 3)} for action in actions]
+
+
 def new_run_id(slot: int, now: datetime.datetime | None = None) -> str:
     return f"run-{(now or datetime.datetime.now()):%Y%m%d-%H%M%S}-s{slot}"
 
@@ -253,6 +302,7 @@ def run(selected, slot: int, cfg: tc.Config | None = None, game=None, run_id: st
 
     selected: names / tags (strings) or CheckInfo objects. game: an object like game_ctl.Game (tests pass a
     fake; then no lock is taken and nothing is started). Slot 1 is refused."""
+    t_wall = time.monotonic()
     cfg = cfg or tc.load()
     slot = cfg.check_slot_number(slot)
     if cfg.is_slot_one(slot):
@@ -265,7 +315,8 @@ def run(selected, slot: int, cfg: tc.Config | None = None, game=None, run_id: st
         raise RunRefused(f"bad run id {run_id!r}: use letters, digits, dot, dash and underscore")
     taken = False
     if game is None:
-        ok, msg, taken = game_slots.ensure_lock(cfg, slot, run_id)
+        ok, msg, taken = game_slots.ensure_lock(cfg, slot, run_id, registry=slot_registry.load(),
+                                                    project=slot_registry.env_project())
         if not ok:
             raise RunRefused(msg + " (take it with: game_slots.py lock N <lane>, and run with MODKIT_RUN=<lane>)")
         game = game_ctl.Game(cfg, slot, owner=run_id)
@@ -274,15 +325,17 @@ def run(selected, slot: int, cfg: tc.Config | None = None, game=None, run_id: st
     os.makedirs(shots_dir, exist_ok=True)
     report = RunReport(run_id, slot, run_dir, datetime.datetime.now().isoformat(timespec="seconds"))
     runner = Runner()
+    runner_game = TimedGame(game, report.actions)
     shared: dict = {}
     try:
-        shared["crash_before"] = list(game.crash_files()) if hasattr(game, "crash_files") else []
+        shared["crash_before"] = list(runner_game.crash_files()) if hasattr(game, "crash_files") else []
     except Exception:
         shared["crash_before"] = []
     t_run = time.monotonic()
     try:
         for info in infos:
-            ctx = Context(cfg, slot, game, run_dir, shots_dir, shared, runner)
+            actions = []
+            ctx = Context(cfg, slot, TimedGame(game, actions), run_dir, shots_dir, shared, runner)
             ctx.check_name = info.name
             t0 = time.monotonic()
             try:
@@ -298,21 +351,28 @@ def run(selected, slot: int, cfg: tc.Config | None = None, game=None, run_id: st
             except Exception as e:  # a broken check or game must not stop the run
                 status, message = "fail", f"{type(e).__name__}: {e}"
                 ctx.lines.extend(traceback.format_exc().splitlines()[-6:])
-            r = Result(info.name, info.tags, status, message, time.monotonic() - t0, list(ctx.shots), ctx.lines)
+            finally:
+                startup = sum(action["duration_s"] for action in actions if action["action"] == "start")
+                report.startup_s += startup
+            r = Result(info.name, info.tags, status, message, max(0.0, time.monotonic() - t0 - startup),
+                       list(ctx.shots), ctx.lines, actions)
             report.results.append(r)
             out(f"{status.upper():<5} {info.name}" + (f"  {message}" if message else ""))
             if status == "fail" and stop_on_fail:
                 break
     finally:
-        report.duration_s = time.monotonic() - t_run
-        report.finished = datetime.datetime.now().isoformat(timespec="seconds")
+        report.duration_s = max(0.0, time.monotonic() - t_run - report.startup_s)
         if runner.started_game and not keep:
             try:
-                game.stop()
+                runner_game.stop()
             except Exception as e:
-                out(f"could not stop the game: {e}")
-        if taken:
+                report.stop_error = str(e)
+                out(f"FAIL  could not stop the game: {e}")
+            report.exit_codes = dict(getattr(game, "exit_codes", {}))
+        if taken and not report.stop_error:  # a game that survived keeps its lock
             game_slots.release(cfg, slot, run_id, manual=True)  # this run made the lock, so it frees it
+        report.elapsed_s = time.monotonic() - t_wall
+        report.finished = datetime.datetime.now().isoformat(timespec="seconds")
         report.write()
     return report
 
@@ -339,7 +399,7 @@ def main(argv: list[str] | None = None) -> int:
         print(__doc__)
         return 0
     try:
-        cfg = tc.load(a.config)
+        cfg = tc.load(a.config, allow_defaults=(a.cmd == "list"))  # listing touches no slot
         load_checks(cfg, a.module, a.path)
         infos = select(a.select)
         if a.cmd == "list":

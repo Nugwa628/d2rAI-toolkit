@@ -16,7 +16,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: 7-Zip (the release tests build real packs and archives with it; they skip without it)
+        run: |
+          sudo apt-get install -y -qq 7zip
+          python -c "import sys; sys.path.insert(0, 'release'); import package_release as p; print('7-Zip for the real-7z tests:', p.find_7z())"
+      - name: Monster test dependencies (without them every numpy, scipy, numba and image test skips)
+        run: python -m pip install -q numpy scipy pillow scikit-image numba
       - name: Unit tests
         run: python -m unittest discover tests
+      - name: Context budgets and paired static benchmark
+        run: |
+          python -m pip install tiktoken==0.12.0
+          python -m tools.context_budget
+          python -m tools.context_benchmark
       - name: Public-release scan (e-mails, IPs, user paths, keys, PNG metadata)
-        run: python tools/check_public.py
+        run: python tools/check_public.py --history
+
+  reproducible-plugins:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: PluginSDK
+        run: git submodule update --init third_party/PluginSDK
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Two checkout paths give one DLL (MSVC)
+        run: python -m unittest -v tests.test_reproducible_plugins

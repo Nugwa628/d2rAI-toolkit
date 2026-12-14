@@ -1,4 +1,4 @@
-"""hdkit.fx.shad: SHAD container reader, permutation index, Uber keyword rules (synthetic containers, no game files).
+"""assetkit.fx.shad: SHAD container reader, permutation index, Uber keyword rules (synthetic containers, no game files).
 A check over the real containers runs when HDFX_SHADERS (or the default research folder) is present."""
 import os
 import struct
@@ -8,10 +8,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.fx import shad  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.fx import shad  # noqa: E402
 
 HDR = 28
 

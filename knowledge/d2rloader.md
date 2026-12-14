@@ -1,8 +1,44 @@
 # D2RLoader: facts and traps
 
-What a mod that ships through D2RLoader 1.3.1 (PluginSDK 0.3.0) runs into on players' machines. Seen in a large
+What a mod that ships through D2RLoader 1.3.1 (PluginSDK 0.4.0) runs into on players' machines. Seen in a large
 overhaul released to players. Plugin API details: [engine-re.md](engine-re.md) and
-`third_party/PluginSDK`; feature recipes built on these services: [plugin-techniques.md](plugin-techniques.md).
+`third_party/PluginSDK`. What the loader and SDK can do, system by system, with the versions they ship:
+[d2rloader-capabilities.md](d2rloader-capabilities.md).
+
+## Offline message on a junction-backed slot
+
+On Windows with D2R 3.4.95032 and Loader/Core 1.4.0-beta, a slot on another drive was
+accessible through a directory junction. Two launches through the configured junction reached
+character selection. Launching the same files through the resolved directory produced the
+30-day offline message. An extended-length path to that directory also failed.
+
+The comparison kept the executable, `-mod` argument, packed archive, plugins, settings and saves
+fixed. The executable path and working directory changed together. This isolates a launch-path
+difference on that setup. It does not establish which path the game checks or how licensing works.
+The [slot controller procedure](../docs/testing.md#offline-message-after-a-recent-sign-in)
+preserves the configured path. A successful controller run proves only that launch route.
+
+## Threads and UI work
+
+On 1.3.1 with build 93847, upstream observed that waiting on the UI thread for queued game work can deadlock
+a local game. Queue the operation and consume the reply on a later frame. Marshal panel and widget work to
+the UI thread using the SDK [thread service](sdk-gaps.md#lifecycle-transactions-and-interfaces). Upstream
+also observed an action bound to a stock key running alongside the stock action. Check existing binds before
+choosing plugin defaults. See the [upstream audit](upstream-engine-research.md) for test scope.
+
+## Stash tabs on loader 1.3.1
+
+Upstream observed that `[d2rcore.stash] add_shared_tabs = 7` added seven tabs to the three stock
+shared tabs on 1.3.1. Items landed on indices 0 through 9. An item sent to index 10 was refused.
+This tests shared tabs. Plugin-owned personal pages have separate save and UI requirements.
+See the [upstream audit](upstream-engine-research.md) for the conflicting page-load observations.
+
+## Starting a mod
+
+After install, restart the game fully. For plugins or extended saves start `D2RLoader.exe` and select the mod;
+otherwise `D2R.exe -mod <Name> -txt` also works. Use the slot harness for agent tests. For a player install,
+set Default Mod and restart after the first cache-building start. See the first-start and Default Mod
+sections below for the evidence and failure cases.
 
 ## How D2RLoader picks the mod
 
@@ -10,7 +46,7 @@ overhaul released to players. Plugin API details: [engine-re.md](engine-re.md) a
 |---|---|
 | `D2RLoader.exe` with no arguments reads `<game>\d2rloader\config\d2rloader.toml`, section `[d2rloader]` | It starts D2R with `<launch_arguments> -mod <default_mod>`. `-mod` is not allowed inside `launch_arguments`. The log shows the command line |
 | `default_mod` is set in D2RLoader's own options | Gear on the character screen, Default Mod, Apply. It writes the game-wide file |
-| A mod's own `mods\<Mod>\d2rloader\config\d2rloader.toml` | Overrides only the `[d2rcore.*]` settings (save format, stash tabs, ...). It **cannot choose the mod** |
+| A mod's own `mods\<Mod>\d2rloader\config\d2rloader.toml` | Overrides the `[d2rcore.*]` settings (save format, stash tabs, ...) and `[d2rloader.plugins] load_order`. It **cannot choose the mod** |
 | `-txt` is not needed with 1.3.1 | D2RLoader compiles the mod's `.txt` tables itself ("Compiled N tables from TXT"). Shipping a `.bin` switches it to a "custom BIN set" that must be complete |
 
 **Trap: `default_mod` names another mod.** A player with an old or renamed mod folder in `default_mod` runs that
@@ -35,6 +71,24 @@ Make your plugin check the loaded sounds row count after each table load (D2RLoa
 `DataTablesLoaded`) and tell the player to restart when it is lower than the mod's
 (`plugin-template/src/sound_guard.cpp`). Put "start the game twice the first time" in your install notes.
 
+## A plugin DLL needs its manifest resource
+
+D2RLoader 1.3.1 reads a resource from the DLL before it calls anything in it: `RCDATA` id 1001
+(`D2RL_PLUGIN_MANIFEST_RESOURCE_ID`) holding the plugin ABI version as a DWORD (`04 00 00 00` for PluginSDK 0.4.0).
+A DLL without it is rejected even when its exports and `PluginInfo` are right; the startup list shows:
+
+```text
+[ERROR]      <name>.dll [global] — Plugin is not compatible with this D2RLoader version
+  └ [DETAIL]     This looks like an old alpha plugin. Update the plugin before using it
+```
+
+Every plugin needs a `.rc` like `plugin-template/src/plugin.rc` (the SDK examples each have one) in its target
+sources, with `RC` in the CMake project's languages. Keep `/W4 /utf-8` and other C++ flags behind
+`$<COMPILE_LANGUAGE:CXX>` or `rc.exe` gets them.
+
+**Also:** a plugin flagged `ModScopedOnly` loads only from `mods\<Mod>\d2rloader\plugins\` while that mod runs, not
+from the game-wide `d2rloader\plugins\` folder.
+
 ## Other plugins
 
 D2RLoader loads the active mod's plugins (`mods\<Mod>\d2rloader\plugins\`) first, then the game-wide ones
@@ -48,16 +102,72 @@ D2RLoader loads the active mod's plugins (`mods\<Mod>\d2rloader\plugins\`) first
 
 How to detect: list the process's modules (`CreateToolhelp32Snapshot` / `Module32First`) and keep those whose path
 contains `\d2rloader\plugins\`; ask each for `D2RLoaderGetPluginInfo` to read its `id`. d2rloader.log's `[PLUGIN]`
-lines list them too. See `plugin-template/src/env_guard.cpp`.
+lines list them too. See `shared/plugin-common/src/env_guard.cpp`.
+
+## How to check that another plugin's hooks coexist with yours
+
+Do this before you bundle, recommend or merely tolerate a companion plugin. It is a reading task first, a game check
+second.
+
+1. **List its hook sites.** From its source (the `*Rva` constants and `InstallInlineHook` calls) or, without source,
+   from its DLL (disassemble the install code; a hook writes `FF 25` or `E9` at a function entry). Also list the table
+   slots it writes: function-table slots (`srvdofunc`, missile, aura and property tables), item event slots, and the
+   itemstatcost rows and stat ids it claims.
+2. **Compare with yours, by byte span, not by function name.** A hook at `function+24` and one at `function+30` clash
+   when their patched spans overlap. A shared function entry, a shared table slot or a shared event slot is a hard
+   clash: only one of the two can work.
+3. **Read what each does on a clash.** Both check the entry bytes before they hook. The plugin that installs second
+   sees bytes that differ from stock and either refuses that part or turns itself off (some accept one named owner).
+   Load order decides the winner: mod-scoped plugins load before game-wide ones. Never "fix" this by skipping the
+   byte check.
+4. **Write the result down per plugin:** its hooks, which of them you share, and which of its features overlap yours
+   as data (the same stat, the same table row). Shared hooks mean the two cannot run together; shared data means one
+   must give way.
+5. **Prove it in the game.** Load both, in the order players will have, and read the loader log and both plugins' logs:
+   every part `on`, no "bytes differ" line. Repeat after you add a hook of your own.
+
+If two plugins share a hook, do not try to make yours compatible: pick one, or move the feature into one plugin
+(*Other plugins* above). If a companion is bundled with the mod, pin one version of it per release, so host and client
+run the same one in TCP/IP games.
+
+## Item service on D2RCore 1.3.1-beta
+
+The SDK is newer than this loader (the release notes pair loader 1.3.1 with SDK 0.3.0; see
+[d2rloader-capabilities.md](d2rloader-capabilities.md)). `ItemService` is 88 bytes here against 112 in PluginSDK 0.4.0, so `getItemDetails`,
+`getItemTooltip` and `getItemPreviewTooltip` are missing, and calling them crashes the plugin. Check
+`HasItemServiceField` before any optional field.
+
+- Transmute reaches a UI message listener as target `HoradricCubePanelMessage`, command `Convert` (build 93847). The
+  listener can return `Consume` and do its own work on the game thread.
+- The `UniqueItems` row (Rotw bank, build 93847) is 348 bytes, with 12 property slots from offset 152, each
+  `int32 id, par, min, max` (empty id -1). `id` is the Properties.txt row index that `PropertySpec` takes: count from 0,
+  skipping the `Expansion` row ([tables.md](tables.md#indexed-vs-keyed-tables)). It is not the `*Id` comment column,
+  which the engine does not read (the PluginSDK README and `item.h` still say `*Id`). The two match in vanilla and can
+  differ once a mod edits the table, so resolve ids by `code` from the table at load time instead of hard-coding them.
+- Without `getItemDetails`, a rolled value needs `editNativeItem` (`NativeHooks` flag) and a native stat read.
+- Inventory item info has real seeds and item level on the game thread only; on the UI thread they read 0 and 1.
+- `executeTransaction` can rebuild a unique from its own seeds with an added `PropertySpec`; the property survives
+  save and reload and the unique's rolls stay. It is a new item, so socketed inputs must be refused or their contents
+  destroyed.
+- `editItem` and `executeExistingItemTransaction` cannot add properties.
+- `ItemTooltipEvent.item` is the client's copy of the item. It reads no custom stats, and the handle differs from the
+  player's. Use `getItemInfo` on the UI thread, then find the player's item by `runtimeId` on the game thread.
+- A new itemstatcost row needs `Save Bits` to reach the save file; without them the stat is lost on reload. The
+  largest `Save Bits` in the stock table is 24. Save Add lets it hold negative values.
+- Rebuilding an already rebuilt unique from its seeds rerolls it (build 93847).
+- Item tooltip listeners add lines, but `ÿc3`, `%c3` and `ÿc;` print literally there, and raw `\xFF` changes the
+  tooltip's font.
 
 ## Versions and builds
 
 | Fact | Detail |
 |---|---|
 | **Check the game version (major.minor, e.g. `3.3`), never a build number**, in installers and requirement checks | D2R ships the same program under different build numbers (advice from D2RLoader's author) |
-| Steam and Battle.net builds | Steam's 3.3 build 94995 ran the **same image** (PE timestamp `0x6ab3782c`) as Battle.net's 93847. The reason: D2RLoader runs its own embedded image and neither store's `D2R.exe` runs at all ([below](#the-game-runs-from-the-loaders-own-image)). The `D2R.exe` files, hashes and build numbers still differ |
+| Steam and Battle.net builds | Steam's 3.3 build 94995 ran the **same unpacked image** (PE timestamp `0x6ab3782c`) as Battle.net's 93847. The packed `D2R.exe` files differ on disk, so file hashes and build numbers differ |
 | What a plugin checks | The image itself: the PE `TimeDateStamp` of `context->exeBase` (plus the entry bytes of every hook). That is the real "same code" test. `context->buildVersion` / `buildName` are labels for the log |
 | `context->buildVersion` | e.g. `3.3.94995` on Steam. Print it in your log and status command: it is the first thing to read in a player's log |
+| **Declare the loader as a series (major.minor), never one patch**, in release requirements | `catalog.loader_series = ["1.4"]` accepts any 1.4.x, prereleases included ([docs/release.md](../docs/release.md), "Loader series"). A tested build is evidence, not a requirement. The plugin's own image and ABI checks at load stay the safety gate |
+| Loader 1.4.0-beta identity | `D2RLoader.exe` and `D2RCore.dll` both report ProductVersion `1.4.0-beta`; `D2RLoader.exe` has PE timestamp `0x6b0f6e7a`. On 1.3.1-beta it carried the game image's own stamp `0x6ab3782c` (above); on 1.4 it does not, so an image guard must read the game image, not the loader's. Observed in the test slots, 2026-12. The loader's own PE timestamp changes with each loader build, so do not pin it in a release config |
 
 ## Files D2RLoader keeps
 
@@ -83,42 +193,6 @@ A player's log is often all you get. Make it answer the first questions without 
 
 Keep it short in normal play: count repeated events and log the 1st, 100th, 10,000th.
 
-## Stash settings
-
-| What | Value (D2RLoader 1.3.1) | Confidence |
-|-|-|-|
-| More shared stash tabs | `add_shared_tabs = N` under `[d2rcore.stash]` in the mod's `d2rloader.toml`: D2R's 3 shared tabs + N. With 7, items created into tabs 0-9 landed, tab 10 was refused | observed |
-| Installer and the key | write it only when the player has not set it by hand | |
-| Extra personal stash page | D2RLoader has one custom player page (logical id `stash2`, item page 6, 14 x 14 in one port). Nothing shows it: a plugin panel in the left gameplay slot over the stock stash (`BankExpansionLayout`) with page arrows that send `PanelManager` messages did ([ui-layouts.md](ui-layouts.md)) | observed |
-| A page registered through the inventory service | saved with the character; a character with items there refuses to load without the plugin ([saves.md](saves.md)) | observed |
-
-## Threads and SDK services
-
-| Rule | Why |
-|-|-|
-| Game (server) work runs inside the server frame: queue it from a frame hook (after the game-frame function) | Units, rooms and stat lists change only there; calls from another thread race the frame |
-| The UI thread must **never wait** for a game-thread job | In single player the server frames are driven from the UI thread: waiting deadlocks the game. Queue the job and read the answer on a later frame |
-| UI work (open a panel, press a panel button, reveal the automap, run a console line) goes to the UI thread through the thread service | Panel and automap code expect the UI thread |
-| Overlay drawing: a frame callback in the after-game-UI phase, client side | Draws on top of the HUD; lines, rectangles and text only |
-| A UI message listener sees the stock panel messages (a panel opening or closing) | Use it to know whether, say, the cube panel is open before acting on it |
-| The widget service can send stock UI messages (`PanelManager:OpenPanel:<root>`) and read or hide widgets | Same effect as a layout button |
-| Item service transactions | Create, list and move items between pages in one transaction; a tab beyond the configured count is refused |
-| `ExecuteConsoleCommand` (D2RCore) runs a console line on the UI thread | Output of D2R's own commands and cheats goes only to the console panel: a plugin cannot read it back |
-| Every called (not hooked) game function: check its first bytes before the first call | A mismatch switches that feature off with a log line instead of jumping into other code |
-
-## Input actions
-
-Actions registered through the input service appear in D2R's Controls menu under the plugin's category and can be
-rebound; the first registration stores the key ([Files D2RLoader keeps](#files-d2rloader-keeps)). Choose defaults
-D2R does not use: in 93847 **R** is run/walk, **C** the character screen and **V** another stock action, so a plugin
-default on those presses two actions. X, L and K were free (observed).
-
-## Table compile notes
-
-- Without `-txt`, D2RLoader 1.3.1 still compiles the mod's tables: the log reads "Compiled N tables from TXT ...
-  G game, M mod" (observed on a release install).
-- `objtype.txt` is not compiled in either mode (observed): check the installed file itself, not the compile log.
-
 ## Plugin flags
 
 The template declares `Shared | ModScopedOnly | NativeHooks`:
@@ -128,240 +202,71 @@ The template declares `Shared | ModScopedOnly | NativeHooks`:
 - **ModScopedOnly**: loads only from the mod's plugin folder while that mod runs.
 - **NativeHooks**: may patch game code.
 
-## Inside D2RLoader 1.3.1
+### Which plugin holds what: split by multiplayer scope
 
-How the loader starts the game and what sits between a plugin and the engine. Sources: a clean-room reconstruction
-of the loader that starts the game next to the shipped one, a live address probe plugin, and static reading of D2RCore
-1.3.1 (DLL timestamp `0x6ab37824`). Labels: **checked live on 93847**, **static** (read in D2RCore or the launcher,
-not exercised in game), **unverified**. Game RVAs are for the image with timestamp `0x6ab3782c`. "Core" RVAs are
-offsets in `D2RCore.dll` 1.3.1 and change with every loader release.
+D2RLoader requires `Shared` plugins to match between host and client, so a plugin that is only a client change must
+never force that match. A way to cut a mod's engine code into plugins:
 
-### The game runs from the loader's own image
+- **One plugin per multiplayer scope, not per feature.** Gameplay rules (skill and hit functions, cube ops, item
+  rules, server hooks) go in a `Shared` plugin that is host-authoritative from the start. Client-only code (panels,
+  pictures, quantity numbers, automap) goes in a client-only plugin, so it can be dropped without changing gameplay and
+  never forces a version match. One DLL for everything makes everything `Shared`; one DLL per feature leaves dozens of
+  versions to keep matched.
+- **A system gets its own plugin only when all three hold:** (1) a player or another mod would turn it on or off as a
+  whole; (2) it shares no hook point or function slot with another plugin; (3) it never calls another plugin. If the
+  second fails, the code stays together: for example item rules that share one event slot and the damage path.
+- **Size is no reason to split.** Split a large plugin into source files; the off-switch words already leave single
+  parts out ([new-game-systems.md](new-game-systems.md), *Make it debuggable from day one*).
+- **Plugins do not call each other.** A client-only plugin reads what it needs from the tables or from D2R's synced unit
+  state. The SDK has plugin-to-plugin events (`plugin_communication.h`); this is a design choice to keep each plugin
+  removable, not a loader rule.
+- **Per-build RVAs live in one header per build**, shared by all plugins as a static library. On an unknown build a
+  plugin logs and leaves the feature off.
+- A bundled companion may be `Shared`; pin one version of each per release.
 
-| Fact | Detail | Confidence |
-|-|-|-|
-| The code is D2RLoader's, not the installed `D2R.exe` | `D2RLoader.exe` carries the 3.3 build 93847 image (timestamp `0x6ab3782c`) as a compressed resource and runs that. The installed `D2R.exe` is never started | checked live on 93847 |
-| The install supplies data only | The loader reads the install's `.build.info` and CASC storage. The data must be a build the 93847 code can read | checked live |
-| 3.4 build 95032 data | Starts, after a notice that the version is untested (3.3 is named the latest officially supported) | checked live |
-| Data and build metadata from different builds | Fails: CASC cannot find the build configuration, the string tables fail, the loader stops at `MonType.txt` | checked live |
-| `context->buildVersion` / `buildName` | Come from the install's data, so they name the data's build, not the code's | static |
+## Plugin panels (D2RLoader 1.3.1-beta, build 93847)
 
-This is why Steam's 94995 and Battle.net's 93847 ran the same image ([Versions and builds](#versions-and-builds)):
-neither store's `D2R.exe` runs. A D2R patch changes the data your mod reads, not the code your plugin hooks; a new
-D2RLoader release changes the code.
+- `setWidgetEventMessage` is a null entry on this loader, and calling it crashes: check `HasWidgetServiceField` first.
+- The widget service has no `setText`: its table ends at `getInputText`, and calling past the end crashes. `setWidgetVisible`,
+  `setWidgetEnabled`, `findPanel` and `findWidget` work, so a panel can show or hide fixed text but not change it.
+- A button whose `onClickMessage` has an unknown target is never dispatched. Use a stock target,
+  `PanelManager:OpenPanel:<plugin-id>/<name>`, then read `event->text` in a UI message listener and consume it.
+- Retail saves allow one custom player page: a second `registerPlayerPage` returns `Conflict`. Items on a page are saved
+  with the character and stay there when the panel closes.
 
-**Image layout.** `D2RLoader.exe` has image base `0x140000000`. Its section table starts with the 13 game sections at
-the game's own RVAs, all with **zero raw size** (address space reserved, nothing on disk). The loader's bootstrap code,
-data, TLS and resources follow from RVA `0x4001000`. (Static; the reconstruction rebuilt this layout and the game
-started from it.)
+## TCP/IP multiplayer through D2RLoader (1.3.x)
 
-| Game section | RVA | Virtual size | Notes |
-|-|-|-|-|
-| `.text` | `0x1000` | `0x1caf000` | game code |
-| `.rdata` | `0x1cb0000` | `0x5df000` | starts with the IAT of the 271 KERNEL32 names the game imports from D2RCore (below) |
-| `.data` | `0x228f000` | `0x1970000` | |
-| `.pdata` | `0x3bff000` | `0x1ba000` | unwind table: the list of function starts for an image check |
-| `_RDATA`, `.rodata`, `.rsrc`, `.reloc` | `0x3db9000` to `0x3e28400` | | |
-| `.maho` | `0x3e29000` | `0x2a00` | the second D2RCore import descriptor (FirstThunk `0x3e2a0f8`): 471 game-logic functions by ordinal plus `D2RCore_InitializeNgxD3D12` by name. The thunk slots `0x3e2a000`-`0x3e2b8xx` of [sdk-gaps.md](sdk-gaps.md) X2 are these imports |
-| `.seija` | `0x3e2c000` | `0x400` | unverified |
-| `.koishi` | `0x3e2d000` | `0x1200` | the startup stub; its first call goes through the `VirtualProtect` slot `0x1cb0920` |
-| `.d2rrel` | `0x3e2f000` | `0x4a000` | unverified |
-| `.bspace` | `0x3e79000` | `0x188000` | uninitialized data |
+Blizzard's game has no TCP/IP; D2RLoader adds it (its TCP/IP page, https://d2rloader.net/tcp-ip.html, and changelog).
+Read from those pages, not run here: **unconfirmed** marks what no page states.
 
-After mapping, the in-memory PE header carries the game's data directories (imports, exceptions and the rest), except
-the resource and TLS directories, which stay the loader's, and the debug directory, which is cleared. The entry point
-is the game's, and the timestamp a plugin reads at `exeBase` is `0x6ab3782c` (static).
+- Turn on *Show TCP/IP Button* (Settings, General), pick an **offline character**, then *Multiplayer* beside *Play*.
+  Battle.net characters are not used. A mod is started with `-mod <name>` (`-txt` is not needed with 1.3.1).
+- Since 1.2.0-beta a Multiplayer screen offers *Browse Games* and *Host Game*, with three host modes: **Public**
+  (listed in the browser by heartbeat, filter by mod, difficulty, Terrorized), **Unlisted/Direct** (join by Game ID or
+  address) and **LAN Only** (Direct Join). The game itself runs on the host's PC.
+- Default **TCP port 4000** (`game_port`). The loader tries automatic router setup (NAT-PMP since 1.2.1) and shows a
+  *Hosting status*; some routers still need a manual forward. IPv4 only (1.2.1-beta).
+- What the host checks before a client enters: loader version, active mod, Shared plugins, the `ItemStatCost` schema
+  (1.1.0), memory patches, map layout, movement, collision and animation timing data (1.2.1) and the save format
+  (1.3.0). It does not make different mods compatible. Clients older than 1.2.1-beta cannot join a 1.2.1 host.
+- Plugin roles and matching are in [d2rloader-capabilities.md](d2rloader-capabilities.md), *Multiplayer implications*:
+  `Shared` plugins must match by id, version, ABI, scope and flags; `[d2rl] match` lists up to 64 config paths that must
+  be equal; only the local game or the host changes items (a client sends a plugin message of 224 bytes at most), and a
+  TCP/IP client has no game thread.
+- Saves are each player's own local characters, so nothing stops an edited character joining (no page claims
+  otherwise). Server and Shared plugins go into the character's plugin history.
+- Player count per game: **unconfirmed**. VPN tools are not mentioned by D2RLoader; a virtual LAN with LAN Only or
+  Direct Join should work the same way, **unconfirmed**. The loader is Windows only; consoles have no route.
 
-D2RLoader.exe's other resources: a default `d2rloader.toml` (9,235 bytes) and the launcher itself, a DLL mapped at
-`0xd20000000` with one export, `D2RLoader_Run`. `d2rloader.mpq` holds 53 assets: the loader's UI layouts, artwork,
-fonts and strings, a stash proxy definition and the desecrated-zone table. D2RCore overlays its `data/` entries on the
-game's files, except `data/d2rloader/`.
+## Loader gaps (D2RLoader 1.3.1-beta, build 93847)
 
-### Start sequence
+Things the SDK 0.4.0 headers promise or imply that this loader does not do. Found by building client UI and item
+handling on it. Each has a native workaround, so check the service first and keep the SDK path as the plan.
 
-| Step | What happens | Confidence |
-|-|-|-|
-| 1 | The bootstrap maps the launcher DLL at `0xd20000000` and calls `D2RLoader_Run` with the rest of the command line. Its return value is the process exit code | static, rebuilt |
-| 2 | The launcher reads `default_mod` and `launch_arguments`, loads `D2RCore.dll`, unpacks the game image and copies it into the reserved sections at `0x140000000` | static |
-| 3 | It hooks `GetModuleHandle*`, `GetModuleFileName*`, `FreeLibrary` and `FreeLibraryAndExitThread`, so lookups of the main module answer the game image | static |
-| 4 | It binds the game's imports itself (the OS loader never saw the image), sets the section protections and registers the game's `.pdata` | static, rebuilt |
-| 5 | `D2RCore_PrepareGame` (ordinal 2042) gets the game base, the image size, the game's command line and the game's TLS directory RVA. D2RCore writes its own TLS index into the game's TLS directory, so **the game's thread-local data lives in D2RCore's TLS slot** (template `0x13b4` bytes) | static, rebuilt |
-| 6 | `D2RCore_InitializeGame` (ordinal 2040, no arguments) binds D2RCore's 55,565 pointers into the game (its `.d2rsym` section), opens `d2rloader.mpq`, and sets up the log and the plugin host | static |
-| 7 | The game's entry point runs. Plugins load on the game thread from inside the game's start (`LoadStartupPlugins`, core `0x4722c0`), before "Starting D2R initialization" in the log | static |
-
-If either core call returns 0 the game does not start: "D2RCore could not prepare the game image or per-thread
-storage." or "D2RCore initialization failed." The game reads the command line `<exe path> -w -mod <mod>` through
-D2RCore's own `GetCommandLineA/W` (ordinals 2073 and 2074), not the real one.
-
-**Slot rule** (checked live on 93847: 2452 of 2453 pairs, at load, at the menu and in game): D2RCore's `.data` holds
-16-byte pairs `{pointer, rva}`. On disk the pointer is 0; from step 6 on it holds `0x140000000 + rva`. Reading the RVA at
-slot+8 in the DLL file tells you which game function or global D2RCore uses there, without running anything. The
-D2RCore slots below are read this way.
-
-### D2RCore's exports
-
-The shipped export table has 763 live exports in 2281 ordinal slots: 612 named (269 of them KERNEL32 forwarders) and
-151 without a name. The game image binds 743 of them at start. (Static. [sdk-gaps.md](sdk-gaps.md) counts 764.)
-
-| Group | Ordinals | Count | What it means for a plugin |
-|-|-|-|-|
-| Public SDK | 1-15, 2000-2007 | 22 | `Version` to `PrepareHostEnvironment`. The eight reimplementation exports live in D2RCore's `.d2rlapi` section. All names and ordinals match the SDK headers |
-| Startup | 2040-2042 | 3 | `D2RCore_InitializeGame`, `D2RCore_InitializeNgxD3D12`, `D2RCore_PrepareGame`. For the launcher only |
-| KERNEL32 forwarders | from 2008 | 269 | The game imports these Windows calls **from D2RCore**, not from KERNEL32. They forward unchanged, but D2RCore sits in the path |
-| KERNEL32 overrides | 2073, 2074 | 2 | `GetCommandLineA/W`, implemented by D2RCore |
-| Game logic moved into D2RCore | 1000-1373 | 316 named | Engine functions D2RLoader replaced with its own code. The game calls them through `.maho` |
-| Unnamed | from 100 | 151 | Internal; the game imports 150 of them |
-
-The named game-logic exports by subsystem:
-
-| Subsystem | Count | Examples (ordinal) |
-|-|-|-|
-| Wide stats, effects and charges | 103 | `ReadWideUnitStat` (1243), `ReadWideUnitBaseStat` (1242), `SetWideUnitStat` (1249), `ReadWideMaxDurability` (1267), `ReadWideSkillLevel` (1285), `AssignAndSendWideItemStatUpdate` (1331); the effect registry 1303-1308; item charges 1321-1326 |
-| Save files and item serialization | 40 | `DecodeItem` (1211), `SerializeItem` (1218), `WritePlayerStats` / `ReadPlayerStats` (1227 / 1228), `ReadSharedStashStreams` (1214) |
-| Network, chat and session | 34 | `AddPlayerToGame` (1030), `RemoveClientFromGame` (1357), `ReceivePlayerCommonStatChange{Big,Medium,Small}` (1032-1034) and the senders (1035-1037), `SendClientGameplayPacket` (1134), `HandleServerControlPacket` (1031) |
-| Excel and data tables | 33 | `LoadExcelTable` (1038), `CompileExcelFile` (1039), drop-row and cube-row helpers 1170-1180, namespaced strings 1200-1204 |
-| Skills, missiles and combat | 28 | Bind Demon 1076-1079, `HitSpawnHerald` (1084), `ProcessMonsterSpecialEndDeath` (1096) |
-| Items, inventory and tooltips | 28 | `GetItemName` (1006), grid widget activate / put / pick up 1048-1050, `BuildItemTooltipWithStatRanges` (1099), `ActivateBeltItem` (1371) |
-| Rendering, UI and ImGui | 19 | `UpdateWidget` (1002), `FinalizeImGuiFrameWithPluginOverlays` (1372, where plugin overlays draw) |
-| World, levels and units | 18 | outdoor level generation 1350-1354, `InitializeGameMonsterRegions` (1156), `FindGroundDropPosition` (1154) |
-| Console, logging, frontend, other | 13 | `AppendConsoleMessage` (1004), `D2RLogCallback` (1108) |
-
-**The wide stat and spawn packets.** D2RCore owns the stat engine and the messages that carry stats:
-`SendWideItemStatUpdate` (1330), `ReceiveWideItemStatPacket` (1333), `SendAllWideStateStats` and
-`SendChangedWideStateStats` (1334, 1335), `ReceiveWideStateStatPacket` (1336), and for the new-monster message
-`ValidateWideMonsterSpawnPacket` (1337), `AppendWideMonsterStatSection` and `ReadWideMonsterStatSection` (1338, 1339).
-Under 1.3.1 the stat parts of `0x3e`, `0xa8` / `0xaa` and `0xac` are written and read by the loader, not by the game's
-own code ([network-messages.md](network-messages.md)). (Static: names from the export table.)
-
-**Thunks** (checked live on 93847). Several game functions are only a `jmp [rip+x]` into D2RCore: `0x2f5020` (total
-stat), `0x2f48c0` (base stat), `0x2f4b60` (max durability), `0x2f7d10` (set stat), `0x33d1e0` (skill level) and
-`0x43eb30` (item stat update). Probed, the six reach exports 1243, 1242, 1267, 1249, 1285 and 1331. A hook on the game
-RVA hooks the jump; the patch API cannot reach the body in D2RCore ([sdk-gaps.md](sdk-gaps.md) X2).
-
-### The plugin channel in the game stream (`0xd0`)
-
-`NetworkService` (id 6) sends its traffic inside the game's own TCP stream, both ways, as message `0xd0` followed by a
-u16 length, an 18-byte header and the payload. (Static: D2RCore 1.3.1, rebuilt and compared in 40,000 generated cases;
-no multiplayer capture.)
-
-| Offset | Size | Field |
-|-|-|-|
-| 0 | 4 | `"D2RL"` |
-| 4 | 1 | version, 1 |
-| 5 | 1 | kind |
-| 6 | 2 | zero |
-| 8 | 2 | channel (the host's channel id) |
-| 10 | 2 | message id |
-| 12 | 4 | sequence |
-| 16 | 2 | payload length; must equal the bytes that follow |
-
-| Kind | Meaning | Rules |
-|-|-|-|
-| 1 | connect request | payload: id length, load scope, local channel id (u16), token (two u32), attempt (u32), then the plugin id |
-| 2 | accept | client channel, host channel id, attempt. Header channel, message id and sequence must be 0 |
-| 3 | reject | client channel, reason, 0, attempt. Same header rule |
-| 4 | data | payload at most **224 bytes** |
-| 5 | close | needs a channel; no message id, sequence or payload. A client reports Disconnected and does not answer |
-| 6-11 | | pass the parser and are ignored |
-
-- **Sequences** start at 1 and skip 0. A client drops host data whose sequence is not the next one expected.
-- **Rate limits**: two token buckets per sender, both starting full: 32 messages a second (cap 64) and 8192 bytes a
-  second (cap 16384). A message costs 1 message and its size + 18 bytes. Each channel has one pair for `sendToHost` and
-  one for local `sendToClient`, each remote peer has its own, and a client limits incoming host data with a third pair.
-  Over the limit a send answers 15 and incoming data is dropped silently.
-- **Connect requests** on the host have a per-client bucket of 4 a second and 1024 bytes a second (byte cap 2048);
-  extra requests are dropped silently. A client connect times out after 5 s; a retry within 0.5 s answers 6.
-- **A payload over 224 bytes** answers 11. Plan for 224 bytes a message and about 30 messages a second.
-- A malformed packet logs "Dropped a malformed private D2RLoader plugin-network packet." once per session.
-- A session change (role, session id or transport) resets every channel: sequences, buckets and attempts clear,
-  channels report Disconnected, and host channel ids restart at 1.
-- A client drops every channel frame until it has joined. In offline single player injected frames were all dropped
-  (checked live); the local host and client talk directly, not over the wire path.
-- The session record is the game global `0x23dc530`, `+0x14` role: 0 at the menu and 1 in offline single player
-  (checked live), 2 for a joining client (static).
-
-Network ids that live in the game's own messages are in [network-messages.md](network-messages.md); what the service
-cannot do (no player joined or left events) is in [sdk-gaps.md](sdk-gaps.md) L3.
-
-### Plugin loading
-
-| Step | Detail | Confidence |
-|-|-|-|
-| Discovery | `*.dll` in the mod's `d2rloader\plugins\`, then in the game-wide one. A mod can switch the game-wide scope off. `allow_mod_extensions` and `allow_global_extensions` in the loader's toml gate the two scopes | static |
-| Order | `load_order = [...]` under `[d2rloader.plugins]` in the mod's toml: plugin ids, no duplicates, at most one `*`. Ids before `*` load first in list order, unlisted ones in discovery order, ids after `*` last. Unmatched ids are logged | static |
-| Same id twice | Within one scope the first found wins; across scopes the mod's copy wins | static |
-| Manifest | `RT_RCDATA` resource 1001, first u32 = the manifest ABI, accepted **2 to 4**. Without the resource the DLL is rejected before it runs. ABI 5 is rejected with "Plugin needs a newer D2RLoader version" | checked live on 93847 |
-| Exports | `D2RLoaderGetPluginInfo` and `D2RLoaderLoadPlugin` are required, `D2RLoaderUnloadPlugin` is optional | static |
-| `PluginInfo` | At least the first `0x34` bytes (through `flags`). ABI 3 and later must give a role. The game-wide scope rejects `ModScopedOnly` | static |
-| Extras | An embedded config, resource 1002 (at most 1 MiB); a companion `d2rl-<plugin id>.mpq` (file or folder) beside the DLL, opened before the load call. A broken companion stops the load | static |
-| Resources | 64 MiB per resource and 256 MiB per plugin through the Resource service | static |
-| Plugin log | Created as an empty UTF-8 file with a byte order mark even if the plugin never logs; lines are tagged `[Plugin:<id>]` | checked live |
-
-**Services** answer only their exact version. In 1.3.1: Lifecycle 1, Resource 2, CustomTable 3, Panel 4, Inventory 5,
-Network 6, Input 7, DataTable 8, SharedEvent 9, Diagnostics 10, GameRule 11, Widget 12, Thread 13, Localization 14,
-Item 15, Http 16, ItemInteraction 17, Encounter 18, Mutation 19, Overlay 20, PluginCommunication 21. All are version 1
-except **Localization, version 2**. Results: 0 ok, 1 bad argument, 2 unknown id, 3 wrong version, 5 owner not active.
-The loader finds the caller by the **address** of its context: pass the pointer you were given, never a copy.
-(Static; queries for all 21 answered 0 live.)
-
-**When a load fails or a plugin unloads** (checked live on 93847 with a function-table slot):
-
-- Inline hooks made through the API are removed, and MutationService transactions are rolled back to their staged
-  expected bytes, before the unload export runs.
-- **Direct writes (`patchBytes`, `patchFill`, `patchWrite`, `patchRel32`) stay.** A plugin that writes a function
-  pointer into a game table and then returns false from its load call leaves a pointer into a freed DLL. Write
-  pointers through a MutationService transaction (one per slot), or undo them yourself.
-- A declined or faulting load skips `D2RLoaderUnloadPlugin`.
-- Unload goes newest first, reordered so a plugin unloads before the providers whose PluginCommunication services it
-  holds. Plugins unload only on an orderly process detach, not when the game is killed.
-- **A fault in a plugin callback during gameplay crashes the game on purpose** (a crash report message, then a write to
-  address 1). Outside gameplay the plugin is switched off instead: its services stop, its hooks stay until unload.
-  (Static.)
-- JSON patches in `d2rloader\patches\` (`version` 1, a `patches` list of `rva` and `op`) are applied at start with an
-  expected-byte check per operation. A failing file stops at that operation and keeps its earlier writes; nothing undoes
-  them. (Static.)
-
-### The multiplayer panel
-
-D2RLoader 1.3.1 has its own multiplayer panel (refresh routine core `0x303430`): browse and host, a direct join with a
-password, the players, the plugins, and a **fingerprint report**. The fingerprint lists each loaded plugin with its id,
-config path and embedded-config size, plus a SHA-256 per startup JSON patch group (`d2rl.multiplayer` with an `id` and
-a `role` of `shared`, `host` or `client`) over the bytes the group writes. A failed shared patch marks its group
-incomplete. The fingerprint does not see `PatchBytes` calls a plugin makes at run time, so it cannot tell two builds of
-your plugin apart: bump the version with every release ([Plugin flags](#plugin-flags)). (Static; the panel was not
-exercised.)
-
-### Offsets checked live
-
-Checked live on 93847 with a probe plugin: offline single player, a level 1 character in the Rogue Encampment.
-
-| What | Value | Through |
-|-|-|-|
-| first client | `game+0x138` | D2RCore slot `0x706da0` -> `0x484d70` (`mov rax,[rcx+0x138]`) |
-| next client | `client+0x628` | slot `0x706db8` -> `0x484fd0` |
-| client's unit id / unit / game / room | `client+0x270` / `+0x278` / `+0x2b0` / `+0x2c0` | the room equals `0x34b440(unit)` |
-| unit type / id / mode / data | `unit+0` / `+8` / `+0xc` / `+0x10` | |
-| unit's data flag | `unit+0x1bd`, the same value as `game+0x106` (3); also `0x34a0e0(unit)` | |
-| difficulty | `game+0x104` | 0 in normal |
-| unit -> game / player -> client | `0x48ff00` / `0x48fde0` | |
-| find a unit | `0x48fe80(game, type, id)`; `(game, 0, 1)` gave the player | |
-| unit -> level id | `0x34b440` (room), then `0x2efc10` (room) | 1 in the Rogue Encampment |
-| inventory | `0x34a360(unit, file, line)`, magic `0x1020304`; `+8` owner, `+0x10` first item, `+0x4c` item count; item data `+0xb0` next, `+0xa0` owning inventory | |
-| game and UI thread | D2RCore `0x7df084` / `0x7df080` (the same thread in single player). The server game is at D2RCore's TLS block `+0x1c38` on the game thread | |
-| ImGui context | game `.data` `0x34f0e50`: `+0x10` display size, `+0x18` frame time | |
-| widgets | `0x89f760(root, name)` finds a top-level panel, with the root at `0x3440170`; `0x855c90(widget, name)` finds a child; bytes `+0x50` enabled and `+0x51` visible, set by vtable `+0x48` / `+0x50`; `+0x70` rect (4 x i32) | |
-
-Corrections from the probe: `0x846170` takes only the name (it loads the root itself and jumps to `0x89f760`), so
-calling it as `(root, name)` returns null. `0x34e5f0` (set mode) writes `unit+0xc` and always returns 0.
-
-### Pitfalls
-
-| Trap | What happens | What to do | Confidence |
-|-|-|-|-|
-| The game image has its asserts compiled in | Engine calls with out-of-range ids raise `BC_ASSERT` (for example a skill id of 100000), and some stock asserts appear in normal play. An assert can open a dialog that stops the game | On test machines set `assert_dialog_mode = false` under `[d2rloader.developer]` in `<game>\d2rloader\config\d2rloader.toml`: asserts go to `d2rloader.log` and the game continues. Range-check ids before calling the engine | observed |
-| The first key is lost | After the game is ready, the first key event does not reach the action dispatch | A test script sends a harmless key (Shift) first | checked live on 93847 |
-| Posted keys skip the key entry hooks | Keys posted to the window reach plugin actions through export 159, not through the key entry D2RCore hooks | Hook the action dispatch, not the key entry | checked live |
-| Started from a path not on `C:` | Startup stops at "Preparing frontend launch task" (stage 24 of 24) with an exception, before "D2R startup complete". The frontend checks state tied to the drive the program runs from | Start the loader from the `C:` drive. For a copy elsewhere, a directory junction on `C:` is enough: the game reads the path as started, before the junction resolves | checked live |
-| The untested-version notice on 95032 | With 3.4 build 95032 data the loader shows a notice before the game starts; an automated start waits on it | Acknowledge it once by hand; the answer is kept in `<game>\d2rloader\data\loader-state.json`. A test slot without that file sees the notice again | checked live |
-| `context->buildVersion` on 95032 data | Reads 3.4 while the code is the 93847 image | Gate on the image timestamp, not the version label | static |
-| Plugin callbacks during gameplay | An exception crashes the game on purpose | Catch everything inside your callbacks | static |
+| Gap | What happens | Workaround |
+|---|---|---|
+| `WidgetService` has no screen rect | The service is 64 bytes and the headers need 208 (the log reads `widget 1 (size 64, needs 208)`). There is no `getWidgetScreenRect`, so a plugin cannot learn where a widget is on screen | Hook D2R's item draw `0x2A72D0` (widget, item), which every item widget calls once per item: do what it does, then draw. The position comes from the grid's vtable ([d2r-93847-addresses.md](d2r-93847-addresses.md), *Inventory grid widget*). The loader's author has said the call is coming: re-check the service size on each loader update |
+| `OverlayService` draws nothing | The service exists and accepts calls, but nothing appears on screen | Draw with D2R's own text draw `0x902E20` (text, int32 rect[4] in screen px, font block, scale) from a hook; build the font block like D2R's defaults |
+| TCP/IP clients have no game thread | `runOnGameThread` returns `Unavailable` on a TCP/IP client, so work queued to the game thread (finding the server's copy of an item, `splitStack`) does nothing there | Send a plugin message to the host (<= 224 bytes) and do the work on its game thread. Until then, say in the status line that the feature is host-only |
+| No mouse event, and no event for an item put down from the cursor | `ItemInteractionService` skips cursor paths, so a plugin cannot see a click or a drop | Watch the cursor item on every UI update (UI thread), note what left it and which modifier keys were down, then act in a game-thread job |
+| UI-thread handles are stale on the game thread | The UI thread's player handle points at the client's unit; item seeds and item level read 0 and 1 there | Find the server's item by `runtimeId` on the game thread |

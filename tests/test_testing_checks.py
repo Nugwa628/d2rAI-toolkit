@@ -27,6 +27,27 @@ import game_slots as gs  # noqa: E402
 import testing_config as tc  # noqa: E402
 
 
+# Tests never read the machine's real slot table: every test here sees an empty one unless it sets its own.
+_ISOLATION = None
+
+
+def setUpModule():
+    global _ISOLATION
+    tmp = tempfile.TemporaryDirectory()
+    path = os.path.join(tmp.name, "slots.toml")
+    Path(path).write_text("[owners]\n", encoding="utf-8")
+    patch = mock.patch.dict(os.environ, {"MODKIT_SLOTS_FILE": path})
+    patch.start()
+    os.environ.pop("MODKIT_PROJECT", None)
+    _ISOLATION = (tmp, patch)
+
+
+def tearDownModule():
+    tmp, patch = _ISOLATION
+    patch.stop()
+    tmp.cleanup()
+
+
 def make_cfg(tmp: str, **over) -> tc.Config:
     t = Path(tmp).as_posix()
     data = {
@@ -257,6 +278,39 @@ class RunTests(unittest.TestCase):
         rep, game = self.run_all(run_id="g2", keep=True)
         self.assertEqual((game.started, game.stopped), (1, 0))
 
+    def test_action_timing_excludes_startup_from_active_time(self):
+        now = [0.0]
+        game = FakeGame()
+
+        def start():
+            game.running = True
+            now[0] += 120
+
+        def click(x, y, mods):
+            now[0] += 0.5
+            raise game_ctl.GameCtlError("click failed")
+
+        def stop():
+            now[0] += 2
+
+        game.start, game.click, game.stop = start, click, stop
+
+        def check(ctx):
+            ctx.ensure_running()
+            ctx.game.click(0.5, 0.25, mods=("shift",))
+
+        self.add("click", check)
+        with mock.patch.object(gc.time, "monotonic", lambda: now[0]):
+            report, _ = self.run_all(game=game, run_id="timed")
+        report = report.as_dict()
+        self.assertEqual((report["duration_s"], report["startup_s"], report["elapsed_s"]), (0.5, 120, 122.5))
+        result = report["results"][0]
+        self.assertEqual((result["status"], result["duration_s"]), ("fail", 0.5))
+        self.assertEqual((report["actions"][-1]["action"], report["actions"][-1]["duration_s"]), ("stop", 2))
+        self.assertEqual(result["actions"][-1], {"action": "click", "args": [0.5, 0.25],
+                                                "kwargs": {"mods": ["shift"]}, "duration_s": 0.5,
+                                                "error": "GameCtlError"})
+
     def test_a_game_that_was_already_running_is_left_running(self):
         self.add("a", lambda ctx: ctx.ensure_running())
         game = FakeGame()
@@ -321,6 +375,51 @@ class RunTests(unittest.TestCase):
         self.assertEqual(gs.lock_info(self.cfg, 2).owner, "lane-a")  # and the lock is still there afterwards
 
 
+class SlotTableTests(unittest.TestCase):
+    """The slot table at the two places that start a game: game_checks.run and game_ctl.Game.start."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = make_cfg(self.tmp.name)
+        self.table = os.path.join(self.tmp.name, "owned.toml")
+        Path(self.table).write_text('[owners]\n"2" = "toolkit"\n', encoding="utf-8")
+        conf = os.path.join(self.tmp.name, "c.json")
+        Path(conf).write_text(json.dumps(self.cfg.data), encoding="utf-8")
+        self.conf = conf
+
+    def env(self, table, project=None):
+        env = {"MODKIT_SLOTS_FILE": table, "MODKIT_RUN": "lane"}
+        if project:
+            env["MODKIT_PROJECT"] = project
+        return mock.patch.dict(os.environ, env)
+
+    def test_run_refuses_a_slot_another_project_owns(self):
+        with self.env(self.table, "mod-a"):
+            with self.assertRaises(gc.RunRefused) as cm:
+                gc.run([], 2, self.cfg, run_id="r1", out=lambda m: None)
+        self.assertIn("toolkit", str(cm.exception))
+        self.assertIsNone(gs.lock_info(self.cfg, 2))
+
+    def test_game_start_refuses_a_slot_another_project_owns(self):
+        g = game_ctl.Game(self.cfg, 2, owner="r1", log=lambda m: None)
+        with self.env(self.table, "mod-a"), mock.patch.object(game_ctl, "need_windows"):
+            with self.assertRaises(game_ctl.GameCtlError) as cm:
+                g.start()
+        self.assertIn("toolkit", str(cm.exception))
+        self.assertIsNone(gs.lock_info(self.cfg, 2))
+
+    def test_broken_table_exits_2_with_one_line_in_both_clis(self):
+        broken = os.path.join(self.tmp.name, "broken.toml")
+        Path(broken).write_text("[owners\n", encoding="utf-8")
+        for main, argv in ((gc.main, ["run", "--slot", "2"]), (game_ctl.main, ["start", "--slot", "2"])):
+            out, err = io.StringIO(), io.StringIO()
+            with self.env(broken), mock.patch.object(game_ctl, "need_windows"),                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                rc = main(["--config", self.conf, *argv])
+            self.assertEqual(rc, 2, (main, err.getvalue()))
+            self.assertTrue(err.getvalue().startswith("error: slot table"), err.getvalue())
+            self.assertEqual(len(err.getvalue().strip().splitlines()), 1, err.getvalue())
+
+
 class CliTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -371,7 +470,7 @@ class CliTests(unittest.TestCase):
         (slot / "mods" / "MyMod" / "d2rloader" / "plugins").mkdir(parents=True)
         (slot / "D2RLoader.exe").write_bytes(b"x")
         (slot / "mods" / "MyMod" / "d2rloader" / "plugins" / "my-plugin.dll").write_bytes(b"x")
-        rc, out, _ = self.cli("run", "tag:offline", "--slot", "2", "--run-id", "cli2")
+        rc, out, _ = self.cli("run", "config-sane", "--slot", "2", "--run-id", "cli2")
         self.assertEqual(rc, 0, out)
         self.assertIsNone(gs.lock_info(self.cfg, 2))
 
@@ -470,6 +569,17 @@ class WaitTests(unittest.TestCase):
             Path(p).write_text("x")  # truncated below the mark: read from the start
             self.assertEqual(game_ctl.read_from(p, 500), "x")
 
+    def test_read_from_log_recreated_larger_than_mark(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "l.log")
+            Path(p).write_bytes(b"old\n")
+            mark, ident = game_ctl.file_size(p), game_ctl.file_id(p)
+            os.remove(p)
+            Path(p).write_bytes(b"D2R startup complete.\n")  # recreated, already past the old mark
+            self.assertGreater(game_ctl.file_size(p), mark)
+            self.assertEqual(game_ctl.read_from(p, mark, ident), "D2R startup complete.\n")
+            self.assertTrue(game_ctl.wait_log(p, "startup complete", 1, mark, ident=ident))
+
 
 class HarnessTests(unittest.TestCase):
     def setUp(self):
@@ -516,6 +626,8 @@ class HarnessTests(unittest.TestCase):
         self.assertEqual([self.block.get(h[k]) for k in ("idx_x", "idx_y", "idx_buttons", "idx_mods")], [10, 20, 3, 5])
         with self.assertRaises(KeyError):
             self.h.set_mods(["hyper"])
+        self.h.release()
+        self.assertEqual([self.block.get(h[k]) for k in ("idx_active", "idx_buttons", "idx_mods")], [0, 0, 0])
 
     def test_a_custom_layout_is_honoured(self):
         cfg = make_cfg(self.tmp.name, harness={"idx_x": 12, "idx_y": 13, "magic": 77})
@@ -611,8 +723,8 @@ class GameTests(unittest.TestCase):
         self.addCleanup(lambda: (stop.set(), t.join(1)))
         with mock.patch.object(gs, "slot_processes", return_value=[(4242, "D2R.exe")]):
             self.assertIs(g.harness().block, block)
-            self.assertEqual(block.get(h["idx_active"]), 1)
             self.assertTrue(g.console("echo hi", timeout=2))
+            self.assertEqual(block.get(h["idx_active"]), 0)  # console lines leave the real mouse to the user
             mark = g.console_mark()
             self.assertEqual(g.console_text("again", settle=0.05), "handled\n")
             self.assertEqual(g.wait_console("handled", mark, timeout=1), "handled\n")
@@ -654,3 +766,18 @@ class GameTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FitOnceTests(unittest.TestCase):
+    def test_fits_a_full_screen_window_then_holds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            g = game_ctl.Game(make_cfg(tmp), 2, "o")
+            size, fits = [(3440, 1440)], []
+            want = tuple(g.cfg["game"]["client_size"])
+            with mock.patch.object(g, "window", return_value=7), mock.patch.object(g, "show_owner", return_value="t"), \
+                    mock.patch.object(game_ctl, "window_title", return_value="t"), \
+                    mock.patch.object(game_ctl, "client_size", side_effect=lambda h: size[0]), \
+                    mock.patch.object(game_ctl, "fit_window", side_effect=lambda *a: (fits.append(a), size.__setitem__(0, want))):
+                self.assertFalse(g.fit_once())
+                self.assertTrue(g.fit_once())
+            self.assertEqual(len(fits), 1)

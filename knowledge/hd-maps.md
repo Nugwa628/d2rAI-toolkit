@@ -3,7 +3,7 @@
 How D2R 3.3 (build 93847) draws a map in HD, and a method to show a mod's own classic maps (its `.ds1` and `.dt1`
 tiles) in HD the way they look in classic, sharp enough for 4K. Found while converting a large overhaul mod with its own
 tile sets and 17 maps of its own; every engine fact below was seen in a game run or read from D2R's files, as marked.
-The tools are in `hdkit/` (see [hd-viewer.md](hd-viewer.md) for the viewer and its map page).
+The tools are in `assetkit/` (see [hd-viewer.md](hd-viewer.md) for the viewer and its map page).
 
 ## How D2R HD draws a map
 
@@ -96,7 +96,7 @@ preset room, so the map's own art and light are never seen there.
 
 ### Packing maps as an overlay
 
-`python -m hdkit.maps overlay BUILD_DATA OUT MAP ...` packs the HD side of chosen maps from a build as a mod data overlay:
+`python -m assetkit.maps overlay BUILD_DATA OUT MAP ...` packs the HD side of chosen maps from a build as a mod data overlay:
 each preset, the models (with their LODs), textures, lights and particles it references, and the build's
 `model_lod_desc.bin`, byte for byte, with `OUT/overlay.json` (sha256 per file and the references left to the base mod,
 such as biomes). Use it to test maps in a test game without rebuilding the whole mod.
@@ -107,7 +107,7 @@ The minimap draws a tile only when `automap.txt` has a row for its (level type, 
 adds tile sets to a stock level type finds D2R's rows, which were written for the stock tiles: most of the new walls get
 no row, and the minimap shows almost nothing, in classic as in HD.
 
-The generic tool (`python -m hdkit.maps automap-rows|automap-art|automap-void|automap-render ...`, modules `hdkit/maps/automap_rows.py`, `automap_art.py`,
+The generic tool (`python -m assetkit.maps automap-rows|automap-art|automap-void|automap-render ...`, modules `assetkit/maps/automap_rows.py`, `automap_art.py`,
 `automap_void.py`, `automap_render.py`) adds, per level type, one row for every wall key a map of that type draws and no
 row covers:
 
@@ -139,7 +139,7 @@ legacy graphics after several of the mod's areas in one session (`BC_ASSERT: n <
 an access violation in D2RCore; 8 of 8 tours with it, 0 with only its tile files reverted). The cause is not pinned
 down (suspects: many copies on one map, and a stock D2R tile set copied into the mod to append to). The port shipped
 without the step and accepted a few minimap lines into the black; do the same until the cause is known
-([hdkit/maps/README.md](../hdkit/maps/README.md#warning-automap-void-crashed-legacy-graphics)).
+([assetkit/maps/README.md](../assetkit/maps/README.md#warning-automap-void-crashed-legacy-graphics)).
 
 ## Open points
 
@@ -150,5 +150,5 @@ without the step and accepted a few minimap lines into the black; do the same un
 
 ## See also
 
-[hd-viewer.md](hd-viewer.md) (map viewer and rounds page), [hd-graphics.md](hd-graphics.md), [map-generation.md](map-generation.md)
+[hd-viewer.md](hd-viewer.md) (map viewer and rounds page), [hd-graphics.md](hd-graphics.md), [DS1 and DT1 tooling](../assetkit/maps/README.md)
 (level and room generation), [tables.md](tables.md) (lvltypes, lvlprest, automap.txt).

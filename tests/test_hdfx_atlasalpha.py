@@ -1,5 +1,5 @@
 """AlphaMask.AtlasAlphaOnly and Atlas.Flipbook (lane r3-atlasalpha): the game's atlas VS #352 / PS #3746 / #3647 rules
-(docs/hdfx-shaders.md 4.1, 4.2). CPU parts always; the GPU check with HDFX_GPU_TESTS=1 (pass hdkit.gpugate first)."""
+(docs/hdfx-shaders.md 4.1, 4.2). CPU parts always; the GPU check with HDFX_GPU_TESTS=1."""
 import os
 import sys
 import unittest
@@ -7,15 +7,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import coverage, packers as pk, rspec, sim  # noqa: E402
-from hdkit.fx import render as fr  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import coverage, packers as pk, rspec, sim  # noqa: E402
+from assetkit.fx import render as fr  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 D2R = Path((os.environ.get("HDFX_D2R_ROOT") or "/nonexistent"))
 CAST = D2R / "hd/vfx/particles/overlays/sorceress/fire_cast_1/vfx_fire_cast_1.particles"
@@ -129,7 +129,7 @@ class Gpu(unittest.TestCase):
     to the cell (u 0.5..1), so the left edge is half bright. Flipbook: the base's UVScaleAndOffset is ignored."""
 
     def _render(self, props, so_base=(1.0, 1.0, 0.0, 0.0)):
-        from hdkit.view import gpu
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):

@@ -1,7 +1,8 @@
 """D2R string tables: data/local/lng/strings/*.json (and strings-legacy/, used by the classic graphics mode).
 
 Each file is a JSON list of {"id", "Key", "enUS", "zhTW", ... 13 languages}. Rules (knowledge/strings.md):
-  * A mod's file replaces the game's whole file, so every changed file is written complete.
+  * A mod's file replaces the game's whole file, so every changed file is written complete, starting from the
+    project's own copy (files/ or generated/) when it has one.
   * New keys need IDs the game can tell apart. D2R matches string IDs by their low 16 bits (an ID above 65535
     answers for the ID 65536 lower: a port that numbered new strings from 251781 up showed "Arcane Ape" in Gheed's
     greeting). New IDs start at data/local/lng/next_string_id.txt (28106 in build 93847), stay below 65536, and
@@ -24,8 +25,10 @@ PLACEHOLDER = re.compile(r"%(?:\d+\$)?[-+ #0]*\d*(?:\.\d+)?[sdiuxXcf%]")
 
 
 class Strings:
-    def __init__(self, base: Base):
+    def __init__(self, base: Base, source=None, copied: set[str] = frozenset()):
         self.base = base
+        self.source = source or base.text  # rel -> a file's current text (the project's copy, else the game's)
+        self.copied = copied  # the project's own files; filled by Build.run before any op
         self.files: dict[str, list[dict]] = {}  # "folder/name.json" -> entries (loaded on demand)
         self.changed: set[str] = set()
         self._next_id: int | None = None
@@ -40,11 +43,15 @@ class Strings:
             except OSError:
                 out += [str(p.relative_to(self.base.root)).replace("\\", "/")
                         for p in (self.base.root / folder).glob("*.json")]
-        return out
+        # the project's files too, its spelling winning: Windows paths are case-insensitive
+        names = {p.lower(): p for p in out}
+        names.update({p.lower(): p for p in self.copied if p.lower().endswith(".json") and p.count("/") == 4
+                      and p.rsplit("/", 1)[0].lower() in FOLDERS})
+        return list(names.values())
 
     def load(self, rel: str) -> list[dict]:
         if rel not in self.files:
-            self.files[rel] = json.loads(self.base.text(rel))
+            self.files[rel] = json.loads(self.source(rel))
         return self.files[rel]
 
     def index(self) -> dict[str, list[tuple[str, dict]]]:
@@ -95,9 +102,11 @@ class Strings:
                 self.changed.add(rel)
             return
         new_id = self._allocate()
+        own = {p.lower(): p for p in self.copied}
         for folder in FOLDERS:
             rel = f"{folder}/{file}"
-            if not self.base.exists(rel):
+            rel = own.get(rel.lower(), rel)
+            if rel not in self.copied and not self.base.exists(rel):
                 continue
             entry = {"id": new_id, "Key": key}
             entry.update({lang: texts.get(lang, texts.get("enUS", "")) for lang in LANGS})

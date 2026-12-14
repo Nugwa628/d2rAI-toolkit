@@ -8,14 +8,14 @@ from types import SimpleNamespace
 from unittest import mock
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
-from hdkit.fx import context as C
-from hdkit.fx import render, rspec
-from hdkit.view import fxbones, scene
+from assetkit.fx import context as C
+from assetkit.fx import render, rspec
+from assetkit.view import fxbones, scene
 
 CORPUS = Path(os.environ.get("HDFX_CORPUS") or "/nonexistent")
 PAINWORM = CORPUS / "hd/vfx/particles/character/enemy/painworm1/vfx_painworm1_chest_glow.particles"
@@ -184,8 +184,8 @@ class DissolveGpuTest(unittest.TestCase):
     def test_painworm_glow_is_soft(self):
         """The chest glow's alpha falls off from the disc centre (dissolve f = 1 with cursor -1): before the fix the
         AlphaMap lookup made it a uniform hard disc."""
-        from hdkit.fx.sim import Sim
-        from hdkit.view import camera, gpu, vfs
+        from assetkit.fx.sim import Sim
+        from assetkit.view import camera, gpu, vfs
         fs = vfs.Layered(vfs.parse_roots(["d2r=%s" % CORPUS]))
         eff = rspec.load(PAINWORM.read_bytes())
         sim = Sim(str(PAINWORM), seed=0)

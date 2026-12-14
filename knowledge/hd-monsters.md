@@ -81,7 +81,7 @@ From data alone the card shows one direction whatever way the monster faces. Eve
 What works is a plugin that picks the clip: the card binds one clip per facing under the first 8 of the weapon-class keys
 of each state's `animationBindings` (in the engine's own order: hth, bow, 1hs, 1ht, stf, 2hs, 2ht, xbw), and a hook hands
 the engine the facing key instead of the weapon class. Hooks, assert fix and addresses:
-[plugin-techniques.md, "Sprite-card facing"](plugin-techniques.md#7-sprite-card-facing). Result over 32 mode x facing
+the project's facing hook. Result over 32 mode x facing
 cells: 27 right, 3 unclear, 2 wrong, at the same level as the judge scores classic against itself; 0 asserts, no fps cost.
 
 ## Route 2: a 3D model built by hand against the sprite
@@ -139,10 +139,50 @@ Tried first, over many rounds, and kept only as a record:
 ### Not in the toolkit yet
 
 The stage scripts of this route (reference decode, design graph and Blender scripts, bake, clip fit, death and corpse,
-export) are not in `hdkit/` yet; they follow in a later change. The viewer, the sign-off and the formats they need are.
+export) are not in `assetkit/` yet; they follow in a later change. The viewer, the sign-off and the formats they need are.
+
+## Route 3: an original monster from one Blender master
+
+A new monster for both renderers, authored rather than fitted: [docs/monster-authoring.md](../docs/monster-authoring.md).
+Facts it relies on, checked in game on build 95032 with a test monster in both HD and Legacy (stand, walk, attack, cast,
+death, corpse, click-targeting):
+
+- Keep the classic frame counts and COF speeds and nothing in `animdata.d2` changes; the HD clip only has to last
+  `frames / (25 x speed / 256)` seconds. Hit and cast moments stay at the frame events `animdata.d2` and the COF already hold; write the same events.
+- Classic directions are stored in the order 0 SW, 1 NW, 2 NE, 3 SE, 4 S, 5 W, 6 N, 7 E (screen terms).
+- The classic camera is orthographic, 30 degrees down, 11.314 px per world unit (a 2-unit sub-tile is 32 px across).
+- Palette indices 1..224 are the same in every act palette; 0 is transparent. Art kept in that range looks the same in
+  every act.
+- A DCC direction's header size is the sum of the frames' coded sizes plus 35 bytes per frame; each frame's coded size
+  is its run-length size with trailing transparency dropped. A cell holds at most 4 pixel codes.
+- Click-targeting uses the current mode's COF box.
+- A new HD unit path needs its own `model_lod_desc.bin` records or it loads and is never drawn (see hd-graphics.md).
+
+Look facts from the King Leoric remake (2026-12), measured with AssetKit's game rig against D2R's own textures on build
+95032 (skeleton1, mummy1, vampire1, megademon1):
+
+- D2R's monster ORM ranges: roughness medians 0.6 to 0.8; occlusion medians 0.6 to 0.97; metal near 0 on cloth, bone and
+  leather, with only clearly metallic parts metallic. Metal parts have an albedo luminance near 0.45 (skeleton1's heavy
+  armour median 119/255). ORM packing is in [hd-graphics.md](hd-graphics.md) (E5).
+- A generated PBR texture baked straight in renders much darker than a native monster in the game rig: generated metal
+  maps are too metallic (a metal shows its albedo only as a reflection of the dim environment), roughness too low and
+  baked AO too dark. Pull them into the native ranges and compare mean luminance with the native monster.
+- A slab that looks one-sided or black is usually cloth weighted to an arm bone and dragged by the pose, not a
+  backface (the Leoric case). Check weights before flipping normals.
+- The game camera looks down from above, so the top of the head shows: a pale cranium through a crown reads as a bright
+  spot at game size. Check it at 4x and at 1x.
+- At real game size a large boss is about 105 px tall: silhouette, big colour areas and the weapon read; faces and small
+  gold trim do not.
+- An HD state's clips are bound per weapon class (`animationBindings`). If the monster's weapon class is not the one the
+  donor's state binds, no clip plays and the model stands in its A-pose.
+- `blz-log.txt` line `Failed to find an animation state for unit '<unit>' with weapon class (0) and mode (N)` is
+  engine noise, not a missing state (observed on build 95032, loader 1.4.0, 2026-12-09; not proven by RE): one game logged it 122 times for vanilla units (Akara,
+  bats, the player, item models), and for the Leoric remake in modes 0, 2, 12 and 14, all of which its state machine
+  binds (`hth`, `1hs`) and which drew correctly in the same run. It seems to come once per unit, weapon class and mode
+  in a process, before the unit's weapon class is set. Look for it only when a mode really does not draw.
 
 ## See also
 
 [hd-viewer.md](hd-viewer.md) (render and check a model offline first), [hd-graphics.md](hd-graphics.md) (monster files,
-new model paths), [plugin-techniques.md](plugin-techniques.md#7-sprite-card-facing) (the facing hook),
+new model paths), the project's facing hook ,
 [engine-limits.md](engine-limits.md).

@@ -1,58 +1,25 @@
-# Lane prompt: <short title, e.g. "Bug 17: crash when entering Andariel's lair">
+# Lane: <issue number and short title>
 
-> One job per lane prompt. Fill in the placeholders, delete the notes, and send it as the lane's task. The shared
-> rules live in the rules file, so this prompt only carries what is specific to this job.
-> Guide: [docs/ai-workflow.md](../docs/ai-workflow.md#10-writing-a-good-lane-prompt).
-
-Read `<RUNS PATH>/lane-rules.txt` and follow it exactly. You are the lane `<lane-name>` of `<MOD NAME>`.
+Read `AGENTS.md` and follow the toolkit (`D2R_TOOLKIT`). Lane: `<lane-name>`.
 
 ## Goal
-<One sentence: what must be true when you are done, and who it matters to.>
-Example: "The game no longer crashes when a player enters the Catacombs with a Whirlwind-type skill equipped (bug
-#17)."
+<One outcome and why it matters; reference the issue.>
 
-## Read first
-- `docs/bugs.md`, row #<N>
-- `<doc 1>` (why)
-- `<doc 2>` (why)
-- `knowledge/<topic>.md`
+## Read
+<Issue including relevant comments; exact paths, applicable skills and evidence.>
 
 ## Scope
-You may change:
-- `<path or glob>`
-- `<path or glob>`
+<Allowed files, or directories ending in `/` (no wildcards); all others out of scope.>
 
-Do not change anything else. If you find another problem, list it in your report.
+## Findings
+<Verified cause and evidence; separate hypotheses and ruled-out approaches. For RE, name the image/build and address references; verify bytes and unique signatures per d2r-engine.>
 
-## What is already known
-- <Cause found, symptom, log excerpt, address, build number.>
-- <What was already tried or ruled out.>
-- <Suspicions, marked as suspicions.>
+## Constraints
+<Only task-specific requirements, exceptions and prohibited approaches. Game needed: yes/no; named checks.>
 
-## Do
-1. <Step or constraint. Be concrete: commands, file names, expected output.>
-2. <...>
-3. <Add a check or unit test for what you built.>
-4. <Update the docs and the bug row.>
+## Acceptance
+<Concrete behavior, check commands, expected output and evidence. Include any extra deliverables.>
 
-## Don't
-- <The obvious wrong approach and why.>
+Shared Git, slot, safety, test and reporting rules are in the agent contract and required skills; do not repeat them. If the issue already contains a complete specification, cite it instead of copying it. No omission of required acceptance evidence.
 
-## Done means
-- <Check name(s)> pass: `<command>` prints `<expected line>`.
-- `python -m modkit build <project>` shows 0 errors.
-- `python -m unittest` passes.
-- `python tools/check_public.py` prints nothing.
-- <Release-package test if player-facing.>
-
-## Git
-- Branch `lane/<lane-name>` from `origin/main`. Open a PR to `main`. Do not merge.
-- Do not bump the release version. <Or: "Bump to the next free version after main's.">
-
-## Game slot
-<"No game needed." or "Needs a game: lock a slot as the rules say; wait in a bounded loop if all are taken.">
-Checks to run: `<list>`.
-
-## Report
-PR URL, head SHA, files changed, tests run with results, what is left, any incident. Do not end your turn while
-anything you started is still running.
+For a lane with an issue manifest, run preflight before work and verify-lane at delivery (toolkit docs/context-tooling.md).

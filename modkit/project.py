@@ -4,11 +4,15 @@ A project is a folder:
 
     mymod/
       mod.json          {"name": "MyMod", "savepath": "MyMod/", "extendedSaves": false, "plugins": []}
+                        (optional "pluginValues": {"skills.ItemTarget": ["5"]} declares values a plugin implements)
+                        (optional "namespace": "<name>" opts in to D2RLoader string namespaces, see modkit/install.py)
       patches/*.json    change lists, applied in file-name order (each: {"ops": [...]} or a bare list)
       assets/           PNGs and other inputs the patches name
       files/data/...    files copied as they are into the mod (applied before the patches)
+      generated/data/...  optional, git-ignored output of the project's own generator (e.g. merged data from another
+                        mod), copied after files/ and before the patches
 
-`modkit build mymod` starts from the pristine game files (base.py) every time, applies files/ and every patch, and
+`modkit build mymod` starts from the pristine game files (base.py) every time, applies files/, generated/ and every patch, and
 writes only the changed files to mymod/out/data/. The same patches always give the same mod, so a patch can be
 read, reviewed and reverted like code. Operations are listed in OPS (docs in knowledge/modkit-ops.md).
 """
@@ -42,10 +46,10 @@ class Build:
         self.jsons: dict[str, object] = {}
         self.blobs: dict[str, bytes] = {}
         self.icons: dict[str, hd.IconStrip] = {}
-        self.strings = Strings(self.base)
         self.log: list[str] = []
         self.warnings: list[str] = []
         self._copied: set[str] = set()
+        self.strings = Strings(self.base, self._source_text, self._copied)
 
     # ---- file access (cached; written by finish())
     def table(self, name: str, bank: str = "excel") -> Table:
@@ -99,15 +103,16 @@ class Build:
         if self.out.parent.exists():
             shutil.rmtree(self.out.parent)
         self.out.mkdir(parents=True)
-        files = self.project / "files" / "data"
-        if files.exists():
-            for p in files.rglob("*"):
-                if p.is_file():
-                    rel = "data/" + p.relative_to(files).as_posix()
-                    dest = self.out / rel[5:]
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(p, dest)
-                    self._copied.add(rel)
+        for layer in ("files", "generated"):
+            files = self.project / layer / "data"
+            if files.exists():
+                for p in files.rglob("*"):
+                    if p.is_file():
+                        rel = "data/" + p.relative_to(files).as_posix()
+                        dest = self.out / rel[5:]
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(p, dest)
+                        self._copied.add(rel)
         for patch in sorted((self.project / "patches").glob("*.json")):
             doc = json.loads(patch.read_text("utf-8"))
             ops = doc["ops"] if isinstance(doc, dict) else doc
@@ -287,7 +292,7 @@ def op_hd_sequence(b: Build, op: dict) -> None:
 
 
 def op_skill(b: Build, op: dict) -> None:
-    """A complete skill in one op (see .claude/skills/d2r-skill/SKILL.md for the fields)."""
+    """A complete skill in one op (see .agents/skills/d2r-skill/SKILL.md for the fields)."""
     from .skill import build_skill
     build_skill(b, op)
 

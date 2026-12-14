@@ -1,4 +1,4 @@
-"""hdfx-lang (hdkit/fx/lang): lexer/parser, compiler, decompiler, equivalence, CLI. No game files needed; the
+"""hdfx-lang (assetkit/fx/lang): lexer/parser, compiler, decompiler, equivalence, CLI. No game files needed; the
 Mephisto and corpus checks run when the extracted D2R `hd/vfx` folder is present (HDFX_D2R_ROOT or the default)."""
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.fx import cbvm as cb  # noqa: E402
-from hdkit.fx import lang  # noqa: E402
-from hdkit.fx.lang import LangError  # noqa: E402
-from hdkit.fx.lang.equiv import diff  # noqa: E402
-from hdkit.fx.lang.isa import swz_decode, swz_encode, float_text, f32  # noqa: E402
-from hdkit.fx.lang.syntax import parse  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.fx import cbvm as cb  # noqa: E402
+from assetkit.fx import lang  # noqa: E402
+from assetkit.fx.lang import LangError  # noqa: E402
+from assetkit.fx.lang.equiv import diff  # noqa: E402
+from assetkit.fx.lang.isa import swz_decode, swz_encode, float_text, f32  # noqa: E402
+from assetkit.fx.lang.syntax import parse  # noqa: E402
 
 ROOT = Path((os.environ.get("HDFX_D2R_ROOT") or "/nonexistent"))
 MEPH = ROOT / "hd/vfx/particles/character/enemy/mephisto/vfx_mephisto_ambient.particles"
@@ -216,15 +216,15 @@ class TestRoundTrip(unittest.TestCase):
 @unittest.skipUnless(MEPH.is_file(), "D2R hd/vfx extract not present")
 class TestGameScripts(unittest.TestCase):
     def test_mephisto_all_scripts(self):
-        from hdkit.formats import hd_particles as hp
+        from assetkit.formats import hd_particles as hp
         ss = cb.scripts(hp.ParticleFile(MEPH.read_bytes()))
         self.assertEqual(len(ss), 39)
         for s in ss:
             self.assertEqual(lang.check(s), [], f"object {s.obj + 1}")
 
     def test_cli_compile_into(self):
-        from hdkit.formats import hd_particles as hp
-        from hdkit.fx.lang.__main__ import main
+        from assetkit.formats import hd_particles as hp
+        from assetkit.fx.lang.__main__ import main
         with tempfile.TemporaryDirectory() as d:
             src = Path(d, "s.hfx")
             ss = {s.obj + 1: s for s in cb.scripts(hp.ParticleFile(MEPH.read_bytes()))}
@@ -238,7 +238,7 @@ class TestGameScripts(unittest.TestCase):
             self.assertEqual(diff(ss[147], new[147]), [])      # the others untouched
 
     def test_corpus_sample(self):
-        from hdkit.formats import hd_particles as hp
+        from assetkit.formats import hd_particles as hp
         files = sorted(ROOT.rglob("*.particles"))[::97]
         bad = []
         for f in files:

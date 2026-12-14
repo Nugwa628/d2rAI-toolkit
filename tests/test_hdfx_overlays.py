@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from hdkit.view import fxplace  # noqa: E402
+from assetkit.view import fxplace  # noqa: E402
 
 
 def _ovl(filename, pos=(0.0, 14.0, 0.0), with_xf=True):
@@ -63,13 +63,13 @@ class OverlayFor(unittest.TestCase):
         self.assertEqual(fxplace.resolve_overlay_arg(fs, "hd/x.json", STAMINA), "hd/x.json")
 
     def test_transform_lifts_the_effect(self):
-        from hdkit.view.scene import vfx_entities
+        from assetkit.view.scene import vfx_entities
         ents = vfx_entities(_ovl(STAMINA))
         M = np.asarray(ents[0]["transform"], float)
         self.assertAlmostEqual(M[1, 3], 14.0)
 
     def test_viewer_default_is_auto(self):
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         a = fxcli.build_parser().parse_args(["x.particles"])
         self.assertEqual(a.overlay, "auto")
 
@@ -80,7 +80,7 @@ STAMINA_FILE = CORPUS / "hd/vfx/particles/overlays/common/shrine_stamina/vfx_shr
 
 class ViewEye(unittest.TestCase):
     def test_eye_is_towards_the_camera(self):
-        from hdkit.view import camera
+        from assetkit.view import camera
         cam = camera.OrthoCamera(30.0, 45.0)
         e = cam.eye()
         self.assertAlmostEqual(float(np.linalg.norm(e)), camera.GAME_EYE_DIST, places=3)
@@ -88,7 +88,7 @@ class ViewEye(unittest.TestCase):
         np.testing.assert_allclose(cam.eye((1, 2, 3), 10.0) - [1, 2, 3], 10.0 * cam.basis()[2])
 
     def test_viewer_flag(self):
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         self.assertEqual(fxcli.build_parser().parse_args(["x.particles"]).view_eye, "camera")
         self.assertEqual(fxcli.build_parser().parse_args(["x.particles", "--view-eye", "default"]).view_eye, "default")
 
@@ -97,8 +97,8 @@ class ViewEye(unittest.TestCase):
         """The shrine foot's mesh particle sits 3 units along view.direction from the overlay point: with the render
         camera's eye it projects onto the point (as in game, bench o1). Since the r3 integration the sim's default eye is
         the same game eye (vm.game_eye, lane r3-aura2); the old default (0, 10, 10) put it 25 px off."""
-        from hdkit.view import camera, fxcli
-        from hdkit.fx import rspec, render as R
+        from assetkit.view import camera, fxcli
+        from assetkit.fx import rspec, render as R
         data = STAMINA_FILE.read_bytes()
         eff = rspec.load(data)
         cam = camera.OrthoCamera(30.0, 45.0)
@@ -119,20 +119,20 @@ class ViewEye(unittest.TestCase):
 
 class OverlayStop(unittest.TestCase):
     def tables(self):
-        from hdkit.fx import context as C
+        from assetkit.fx import context as C
         return C.Tables({"overlay": [{"overlay": "druid_fire_cast_1", "frames": "21", "animrate": "16"},
                                      {"overlay": "shrine_stamina", "frames": "15", "animrate": "8"}],
                          "skills": [{"skill": "Lava Pit", "castoverlay": "druid_fire_cast_1"}]})
 
     def test_overlay_seconds(self):
-        from hdkit.fx.context import overlay_seconds
+        from assetkit.fx.context import overlay_seconds
         self.assertAlmostEqual(overlay_seconds({"frames": "21", "animrate": "16"}), 0.84)
         self.assertAlmostEqual(overlay_seconds({"frames": "15", "animrate": "8"}), 1.2)
         self.assertIsNone(overlay_seconds({"frames": "0", "animrate": "16"}))
         self.assertIsNone(overlay_seconds(None))
 
     def test_cast_stop_reads_sprite_frame_count_when_table_is_blank(self):
-        from hdkit.fx import context as C
+        from assetkit.fx import context as C
 
         row = {"overlay": "fire_cast_1", "filename": "FireCast", "frames": "", "animrate": "16"}
         tb = C.Tables({"overlay": [row], "skills": [{"skill": "Fire Bolt", "castoverlay": "fire_cast_1"}]})
@@ -184,7 +184,7 @@ class OverlayStop(unittest.TestCase):
 
 class VmBitwise(unittest.TestCase):
     def test_float_masked_by_bool_keeps_its_bits(self):
-        from hdkit.fx import vm
+        from assetkit.fx import vm
         dt = np.array([[0.02], [0.02]], np.float32)
         m = np.array([[True], [False]])
         out = vm.reinterpret(vm.bitwise_lanes("and", dt, m), "f")       # integration r3: the one rule
@@ -197,7 +197,7 @@ class VmBitwise(unittest.TestCase):
     def test_lava_pit_scorch_runs_its_fade(self):
         """vfx_druid_fire_cast_1's MaindecalSmokeSahder: `and dt, running` timers fade the scorch in while the effect
         runs and out after the stop (before the fix both stayed 0)."""
-        from hdkit.view import fxcli
+        from assetkit.view import fxcli
         data = (CORPUS / "hd/vfx/particles/overlays/common/druid_fire_cast_1/vfx_druid_fire_cast_1.particles").read_bytes()
         sm = fxcli.make_sim(data, 0, np.eye(4))
         fxplace.advance(sm, 0.8, 0.84)

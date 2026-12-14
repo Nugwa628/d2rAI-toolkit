@@ -1,0 +1,14 @@
+# r1 pack core listing, case ok (holds a zero-byte member). kind	size	sha256	path
+D			Synth
+D			Synth/Synth.mpq
+D			Synth/Synth.mpq/data
+D			Synth/Synth.mpq/data/local
+D			Synth/Synth.mpq/data/local/lng
+D			Synth/Synth.mpq/data/local/lng/strings
+D			Synth/d2rloader
+D			Synth/d2rloader/config
+D			Synth/d2rloader/plugins
+F	61	12e703bcca87d1087ad9a4f5fff6a3ffe3c0c05b288b638cb19a04332533cae4	Synth/Synth.mpq/modinfo.json
+F	0	e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	Synth/Synth.mpq/data/local/lng/strings/empty.json
+F	4096	f865898e55e5fcc201b39068c6b558a64fcfa0682089aa519bc59aa0de490fbb	Synth/d2rloader/plugins/synth-core.dll
+F	256	22d08806747c083139b3e9d7b7d8aa5163d300a24d2c45764ef4f598d7e9fc42	Synth/d2rloader/config/d2rloader.toml

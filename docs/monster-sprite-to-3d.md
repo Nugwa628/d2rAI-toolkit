@@ -10,13 +10,13 @@ The worked example is the Glowing Fungus, a small mushroom-capped biped from a c
 recommends hand building. The numbers quoted below are the Fungus's.
 
 > This repository stores no Blizzard or mod art. Everything that reads game files reads your own local copy. Large
-> outputs (meshes, bakes, textures) belong in a local art store (`hdkit/store.py`), not in git.
+> outputs (meshes, bakes, textures) belong in a local art store (`assetkit/store.py`), not in git.
 
-**Tools in this repository.** The stage scripts of this method are `python -m hdkit.monster3d <script> --monster
+**Tools in this repository.** The stage scripts of this method are `python -m assetkit.monster3d <script> --monster
 <monster.json> ...` ([section 20](#20-commands) lists every command, [section 21](#21-the-monster-config) the
-monster config). The viewer, its browser page, the CASC cache, the MCP server and the sign-off are in `hdkit/`
-(`python -m hdkit.view`, `python -m hdkit.signoff`, [mcp/](../mcp/README.md)); the D2R format modules (GR2 models and
-clips, textures, the model index, skeletons, DCC, COF, classic frames, particles) are in `hdkit/formats/`.
+monster config). The viewer, its browser page, the CASC cache, the MCP server and the sign-off are in `assetkit/`
+(`python -m assetkit.view`, `python -m assetkit.signoff`, [mcp/](../mcp/README.md)); the D2R format modules (GR2 models and
+clips, textures, the model index, skeletons, DCC, COF, classic frames, particles) are in `assetkit/formats/`.
 [examples/monster3d/](../examples/monster3d/README.md) runs the route on vanilla files only, and holds the worked
 example's monster config and design, shape and paint inputs (numbers only). The engine facts are in
 [knowledge/hd-graphics.md](../knowledge/hd-graphics.md) and [knowledge/hd-monsters.md](../knowledge/hd-monsters.md).
@@ -265,7 +265,7 @@ the weather and lightning. A viewer that reads the same files and renders them w
 you judge a change in seconds.
 
 **What the viewer does:**
-This is `hdkit.view` ([knowledge/hd-viewer.md](../knowledge/hd-viewer.md)).
+This is `assetkit.view` ([knowledge/hd-viewer.md](../knowledge/hd-viewer.md)).
 
 - It resolves logical game paths over layered roots: your build first, then a cache of the base game files.
 - It reads the model, skeleton, curve, texture, unit JSON, state machine and classic COF/DCC formats.
@@ -309,11 +309,11 @@ Capture:
 - a group shot with the player at play distance;
 - the asserts, crash reports and fps.
 
-`python -m hdkit.signoff` does this run and the sheet. Its game half goes through a backend
-([hdkit/signoff/backend.py](../hdkit/signoff/backend.py): the built-in Linux and Windows ones, or your project's own)
+`python -m assetkit.signoff` does this run and the sheet. Its game half goes through a backend
+([assetkit/signoff/backend.py](../assetkit/signoff/backend.py): the built-in Linux and Windows ones, or your project's own)
 and a seat hook that keeps a machine-wide budget of running games (`seats = "testing"` uses the toolkit's own seats in
 `testing/`). The game needs a test plugin with the harness verbs `spawn`, `place`, `facing`, `mcast`, `kill` and
-`move`: [hdkit/signoff/HARNESS.md](../hdkit/signoff/HARNESS.md) documents each one.
+`move`: [assetkit/signoff/HARNESS.md](../assetkit/signoff/HARNESS.md) documents each one.
 
 Then render each captured (facing, mode, time) in the viewer and make a game | viewer | outline sheet. Write down
 every difference (glow and bloom first) and decide each one: fix it, or accept it.
@@ -393,9 +393,9 @@ session. A new body type adds a donor choice, a pose template and a corpse plan.
 
 ## 20. Commands
 
-Every script runs as `python -m hdkit.monster3d <script> --monster <monster.json> [args]` from the repository root
-(`python -m hdkit.monster3d` lists them; the usage of each is at the top of its file). The Blender steps run inside
-Blender: `blender -b --factory-startup -noaudio --python hdkit/monster3d/blender/<script>.py -- <step> <work dir>`.
+Every script runs as `python -m assetkit.monster3d <script> --monster <monster.json> [args]` from the repository root
+(`python -m assetkit.monster3d` lists them; the usage of each is at the top of its file). The Blender steps run inside
+Blender: `blender -b --factory-startup -noaudio --python assetkit/monster3d/blender/<script>.py -- <step> <work dir>`.
 Run memory-heavy steps under a limit (`prlimit --as=10000000000` on Linux). A stage is a folder with `overlay/` (the
 unit's files laid out like a mod's `data/`), `skinned_lod<k>.npz` and `build.json`; each step reads one stage and
 writes a new one, so every step can be compared and undone.
@@ -413,10 +413,10 @@ writes a new one, so every step can be compared and undone.
 | 7 material, glow | `s3_bodymat labels|apply|measure`, `s5_glow <overlay> <albedo> <relit> <part.png>` | body material by labels; the self-lit layer from the Fire Golem's object effect in your extraction |
 | 8 clips | `s5_clipfit fit --mode <m> <stage> <frames> <out.json>`, `s5_clipfit write <stage> <clip.json>...`, `s5_limbfit fit|write|measure` | whole-pose fit over 8 facings; limb refit on a held trunk |
 | 9 death and corpse | `s5_death <overlay> [--shell ...]`, `s5_corpsefit <skinned_lod0.npz> <frames> <camera.json> <pose.json>`, `s4_hdcorpse fit|settle|tex` | own death and dead clips; corpse pose fit, settle and corpse texels |
-| 10 the mesh route | `s5_build <mesh_lods.npz> <albedo.png> <overlay>` | builds a stage from any mesh set (skinned by `hdkit.sprite3d.rig_fit`); not needed for the hand-built route |
-| viewer loop | `g7_viewersheet <frames> <out.png> --stage <label>=<overlay> ...` | classic against one or more stages in every mode x 8 facings; then `python -m hdkit.view` for close-ups and turntables |
-| art store | `python -m hdkit.monster3d.store put|fetch|where|check` | large stage files out of the work folder into the content-addressed store |
-| sign-off | `python -m hdkit.signoff all <token>` | one game run through the backend (section 15) |
+| 10 the mesh route | `s5_build <mesh_lods.npz> <albedo.png> <overlay>` | builds a stage from any mesh set (skinned by `assetkit.sprite3d.rig_fit`); not needed for the hand-built route |
+| viewer loop | `g7_viewersheet <frames> <out.png> --stage <label>=<overlay> ...` | classic against one or more stages in every mode x 8 facings; then `python -m assetkit.view` for close-ups and turntables |
+| art store | `python -m assetkit.monster3d.store put|fetch|where|check` | large stage files out of the work folder into the content-addressed store |
+| sign-off | `python -m assetkit.signoff all <token>` | one game run through the backend (section 15) |
 
 The camera file the fits take (`camera.json`: `{"views": {"<facing>": {"az": degrees}}}`) is optional: without one
 (`clipfit.camera` unset, or `-` on the command line) the 8 facings are 45 degrees apart clockwise from "down", turned by
@@ -428,7 +428,7 @@ The older routes (AI image-to-3D reconstruction and sprite projection, section 1
 ## 21. The monster config
 
 What differs per monster lives in one JSON file. Every key is optional except `name` and `donor`; the defaults are in
-`hdkit/monster3d/common.py` (`MONSTER_DEFAULTS`). [examples/monster3d/fungus/monster.json](../examples/monster3d/fungus/monster.json)
+`assetkit/monster3d/common.py` (`MONSTER_DEFAULTS`). [examples/monster3d/fungus/monster.json](../examples/monster3d/fungus/monster.json)
 is the worked example's.
 
 | Key | Meaning |
@@ -437,20 +437,20 @@ is the worked example's.
 | `token` | the classic monster token (`data/global/monsters/<token>/`) of the reference frames; `act`: its palette |
 | `unit_prefix`, `unit` | the unit JSON is `hd/character/enemy/<unit>.json` (default `m3d_<name>`) |
 | `folder`, `vfx_particles`, `vfx_textures` | where the unit's files go (defaults under `.../m3d/<name>`) |
-| `donor`, `profile` | the vanilla unit whose skeleton, state machine and clips are reused; the rig profile of `hdkit.sprite3d.rig_fit` |
+| `donor`, `profile` | the vanilla unit whose skeleton, state machine and clips are reused; the rig profile of `assetkit.sprite3d.rig_fit` |
 | `K` | the upright mesh (height 1) in game units (mesh route) |
 | `rigid_part`, `part_bone` | `[c, m]`: everything above the plane y = c + m z is one rigid part, bound to `part_bone` alone |
 | `shell_bone` | the spare bone that carries the corpse shell |
 | `keep` | donor material maps left as they are |
 | `weapon_attach`, `weapon_bone`, `weapon_length` | an optional rigid weapon (`s5_build --weapon`) |
-| `clipfit` | `template` (from `hdkit/monster3d/clipfit_templates.json`), `part_mask` (the part's colour test in classic's frames), `part_weight`, `edge_weight`, `shell_drop`, `loop`, `camera` or `az0`, `el` |
+| `clipfit` | `template` (from `assetkit/monster3d/clipfit_templates.json`), `part_mask` (the part's colour test in classic's frames), `part_weight`, `edge_weight`, `shell_drop`, `loop`, `camera` or `az0`, `el` |
 | `death` | `length`, `detach`, `land`, `dt_frames`, `dt_fps`, `dd_dy`, `keys`, `pivot_z`, `head_bone`, `cog_bone` |
 | `corpse` | `dd_part_box` (the part's box in each DD facing), `timing` |
 | `glow` | `source`: the object effect copied from your extraction (default the Fire Golem's) |
 | `body` | `params` (overrides of the body parameters), `rect` (a free atlas rectangle), `corpse_paint` |
 
-Machine settings (work folder, D2R extract, Blender) come from `hdkit.toml` `[monster3d]` or the `HDKIT_M3D_*`
-environment variables (`hdkit/hdkit.example.toml`).
+Machine settings (work folder, D2R extract, Blender) come from `assetkit.toml` `[monster3d]` or the `ASSETKIT_M3D_*`
+environment variables (`assetkit/assetkit.example.toml`).
 
 **Limits of the scripts today.** They assume a biped donor with a T-pose bind and the bone names of D2R's human
 monsters (`mummy1` style), a corpse-shell bone, and (for `s4_hdcap` and the part terms of the fits) one rigid part on

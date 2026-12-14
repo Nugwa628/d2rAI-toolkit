@@ -6,14 +6,14 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import animmesh, emissive, packers as pk, render  # noqa: E402
+from assetkit.fx import animmesh, emissive, packers as pk, render  # noqa: E402
 
 CORPUS = Path((os.environ.get("HDFX_CORPUS") or "/nonexistent"))
 
@@ -102,7 +102,7 @@ class Emissive(unittest.TestCase):
 
     def test_slot(self):
         # integration r3: the decal pass binds the map (fx/decal.TEX_SLOTS) and decal.pack uses this module's bytes
-        from hdkit.fx import decal
+        from assetkit.fx import decal
         self.assertIn("Decal.EmissiveMap", decal.TEX_SLOTS.values())
         r = decal.pack((0, 0, 0), (1, 1, 1), em_intensity=1000.0, em_focus=2.0, mat_flags=decal.EMISSIVE)
         self.assertEqual((r.em, r.focus), tuple(int(b) for b in emissive.encode(1000.0, 2.0)))
@@ -118,8 +118,8 @@ class Supported(unittest.TestCase):
 @unittest.skipUnless((CORPUS / "hd/vfx/meshes/lit_mesh/shrine_experience").is_dir(), "corpus absent")
 class Corpus(unittest.TestCase):
     def test_shrine_scroll_moves(self):
-        from hdkit.fx import rspec
-        from hdkit.view import scene, vfs as V
+        from assetkit.fx import rspec
+        from assetkit.view import scene, vfs as V
         fs = V.Layered(V.parse_roots(["d2r=%s" % CORPUS]))
         eff = rspec.load(fs.read("hd/vfx/particles/overlays/common/shrine_experience/vfx_shrine_experience_looping.particles"))
         r = next(r for r in eff.renderers if animmesh.spec_of(r))

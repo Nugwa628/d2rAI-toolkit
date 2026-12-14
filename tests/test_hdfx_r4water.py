@@ -3,7 +3,7 @@
 - `render.water_uniforms`: the WaterMaterial values packed as ps_water_p reads its cb4 (capture r3-calibfix r4 eid 19928:
   Shallow, Deep, TransmissionMax, ..., FoamAlbedo + ShoreFoamDepth, ..., Roughness), colours sRGB-decoded.
 - `render.water_material`: entry fs_water, premultiplied over (blend 3), the model's normal / detail / foam maps.
-- With a GPU (HDFX_GPU_TESTS=1, pass hdkit.gpugate first): a water quad over a floor just below it draws lighter (shore
+- With a GPU (HDFX_GPU_TESTS=1): a water quad over a floor just below it draws lighter (shore
   foam, shallow colour) than over a deep floor; a `gpu.Prepared.occluders` quad above it hides it and adds no colour.
 """
 import os
@@ -14,15 +14,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import packers as pk  # noqa: E402
-from hdkit.fx import render as fr  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import packers as pk  # noqa: E402
+from assetkit.fx import render as fr  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 # vfx_shrine_mana_water's WaterMaterial (corpus 95032)
 SHRINE = {"ShallowAlbedo": [0.00392, 0.04314, 0.25098], "DeepAlbedo": [0.06667, 0.07451, 0.38824], "ShallowAlpha": 0.8,
@@ -61,7 +61,7 @@ def _adapter():
 class Gpu(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        from hdkit.view import gpu
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):
@@ -84,7 +84,7 @@ class Gpu(unittest.TestCase):
         return lin[26:34, 60:68].reshape(-1, 4).mean(0)
 
     def test_custom_srgb_flow_uses_mesh_uv(self):
-        from hdkit.view import scene
+        from assetkit.view import scene
 
         maps = {"WaterFlowTexture": "flow.texture", "NormalTexture": "normal.texture"}
         water = dict(SHRINE, UseFlowTexture=1, WaterFlowIntensity=8, WaterFlowDirection=0)
@@ -116,7 +116,7 @@ class Gpu(unittest.TestCase):
                     self.assertEqual(delta, 0.0)
 
     def test_thickness_and_occluder(self):
-        from hdkit.view import fxcli, gpu
+        from assetkit.view import fxcli, gpu
         thin, deep = self._render(0.98), self._render(-5.0)
         self.assertGreater(deep[3], 0.95)                                # deep water: alpha 1 (DeepAlpha) + Fresnel
         self.assertGreater(thin[:3].sum(), 1.5 * deep[:3].sum())          # shore foam over the shallow floor

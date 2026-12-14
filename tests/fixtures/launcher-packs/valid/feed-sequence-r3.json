@@ -1,0 +1,15 @@
+{
+  "schema_version": 3,
+  "products": [
+    {
+      "product_id": "synth",
+      "availability": "available",
+      "recommended": {
+        "release_id": "synth-1.2.0",
+        "manifest_url": "https://github.com/synpoox/example-mod/releases/download/v1.2.0/release-manifest.json",
+        "manifest_size": 6126,
+        "manifest_sha256": "32557a8c84f6d2707de327e2460c083fd45f9c0f7dd5b4fd45554efd85e284f2"
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-"""hdkit.fx.calib.unitlight + the viewer's game unit light (gpu.Light.game, shaders.wgsl game_shade). No game files."""
+"""assetkit.fx.calib.unitlight + the viewer's game unit light (gpu.Light.game, shaders.wgsl game_shade). No game files."""
 import os
 import json
 import sys
@@ -7,16 +7,16 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-from hdkit.fx.calib import unitlight  # noqa: E402
-from hdkit.view import gpu, rig  # noqa: E402
+from assetkit.fx.calib import unitlight  # noqa: E402
+from assetkit.view import gpu, rig  # noqa: E402
 
 CAPTURE = Path(os.environ.get("HDFX_UNITLIGHT_DRAWS") or "/nonexistent")
 
@@ -91,12 +91,12 @@ class TestUnitLight(unittest.TestCase):
         self.assertEqual(gpu.Light().game, {})
         self.assertNotIn("game", gpu.Light().as_dict())
         self.assertEqual(rig.game().light.game, {})
-        src = (TOOLS / "hdkit" / "view" / "shaders.wgsl").read_text("utf-8")
+        src = (TOOLS / "assetkit" / "view" / "shaders.wgsl").read_text("utf-8")
         self.assertIn("if (u.g0.x > 0.5)", src)
 
     def test_clut_tone(self):
         """tone 'clut': an identity LUT in PQ space gives back PQ(v x 0.008); the rig encodes through it."""
-        from hdkit.view import tone
+        from assetkit.view import tone
         n = 65
         g = (np.arange(n) + 0.5) / n                                         # texel centres -> PQ code
         L = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)[..., ::-1]      # [b, g, r] -> (r, g, b)

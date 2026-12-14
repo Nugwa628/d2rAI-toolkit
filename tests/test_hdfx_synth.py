@@ -1,16 +1,16 @@
 """Synthetic `.particles` objects for the hdfx tests (no game files): a property, a renderer, the string table and a small
-two-renderer file in the layout hdkit.formats.hd_particles reads. Also a test of that reader on the file."""
+two-renderer file in the layout assetkit.formats.hd_particles reads. Also a test of that reader on the file."""
 import struct
 import sys
 import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.formats import hd_particles as hp  # noqa: E402
+from assetkit.formats import hd_particles as hp  # noqa: E402
 
 GRAD = "data/hd/vfx/textures/gradient/T_FX_flame_gradient_02.texture"
 MESH = "data/hd/vfx/meshes/fx_mesh_ring.model"

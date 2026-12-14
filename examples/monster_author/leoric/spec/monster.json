@@ -1,0 +1,70 @@
+{
+ "name": "leoricMapBoss",
+ "unit": "mod_leoric",
+ "folder": "hd/character/enemy/mod_leoric",
+ "donor": "skeleton1",
+ "token": "!9",
+ "absent": [
+  "tail"
+ ],
+ "scale": 1.0,
+ "modes": {
+  "NU": {
+   "clip": "neutral",
+   "frames": 12,
+   "speed": 128
+  },
+  "WL": {
+   "clip": "walk",
+   "frames": 18,
+   "speed": 256
+  },
+  "A1": {
+   "clip": "attack1",
+   "frames": 16,
+   "speed": 256,
+   "events": {
+    "9": 1
+   }
+  },
+  "A2": {
+   "clip": "attack2",
+   "frames": 20,
+   "speed": 256,
+   "events": {
+    "7": 2
+   }
+  },
+  "DT": {
+   "clip": "death",
+   "frames": 20,
+   "speed": 208
+  },
+  "DD": {
+   "clip": "dead",
+   "frames": 1,
+   "speed": 256
+  },
+  "SC": {
+   "clip": "cast",
+   "frames": 16,
+   "speed": 256,
+   "events": {
+    "11": 1
+   }
+  }
+ },
+ "aliases": {
+  "walk2": "walk",
+  "run": "walk",
+  "knockback": "gethit",
+  "sequence": "neutral"
+ },
+ "legacy": {
+  "comp": "tr",
+  "style": "lit",
+  "dirs": 8,
+  "wclass": "hth"
+ },
+ "specular": 1.0
+}

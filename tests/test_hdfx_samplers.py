@@ -1,4 +1,4 @@
-"""Tests of hdkit/fx/samplers.py (curves, shapes, turbulence, rand, engine calls).
+"""Tests of assetkit/fx/samplers.py (curves, shapes, turbulence, rand, engine calls).
 
 Golden values (tests/data/hdfx_samplers_golden.json) were computed by running PopcornFX-Web's own JS engine with node
 (tests/data/hdfx_samplers_gen.mjs); when node and that engine folder are present the same comparison also runs live.
@@ -16,13 +16,13 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import samplers as S  # noqa: E402
+from assetkit.fx import samplers as S  # noqa: E402
 
 DATA = Path(__file__).resolve().parent / "data"
 GOLDEN = json.loads((DATA / "hdfx_samplers_golden.json").read_text())

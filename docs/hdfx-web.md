@@ -8,10 +8,10 @@ tools can do, the page can do, and the edit sessions are the same folders (`fx_s
 ## Run
 
 ```
-python -m hdkit.view fx --roots d2r=~/d2r-extract/data --out ~/hdkit-work/fx
-   -> http://127.0.0.1:8766/fx.html           (the real tools; --roots default HDKIT_VIEW_ROOTS, --out default HDKIT_FX_OUT)
-python -m hdkit.view fx --mock               (three built-in effect graphs; no game files)
-python -m hdkit.view.webserve --fx ...        (the same server with the viewer bundle optional; the page is /fx.html there too)
+python -m assetkit.view fx --roots d2r=~/d2r-extract/data --out ~/assetkit-work/fx
+   -> http://127.0.0.1:8766/fx.html           (the real tools; --roots default ASSETKIT_VIEW_ROOTS, --out default ASSETKIT_FX_OUT)
+python -m assetkit.view fx --mock               (three built-in effect graphs; no game files)
+python -m assetkit.view.webserve --fx ...        (the same server with the viewer bundle optional; the page is /fx.html there too)
 ```
 Page parameters (`fx.html?open=<path>&sel=renderer:0&tab=script&t=1.5&ctx=bone`) open an effect, select a node, show a tab, set the
 time and the context kind: used by the screenshots and the checks.
@@ -66,7 +66,7 @@ turns NaN/Infinity into `null` (real turbulence samplers hold NaN words and `JSO
 
 `view/web/fx.html` (page and styles), `fx.js` (panels, API calls), `fxlogic.js` (pure logic: Hermite curves and key edits, op builders,
 `EditQueue`, widget typing, model/tree, diagnostics; testable under node), `fxcurve.js` (the curve canvas), `view/fxeditor.py`
-(`python -m hdkit.view fx`), `view/fxmock.py` (stand-in with the same contract, `engine.mock = true`, for development and checks).
+(`python -m assetkit.view fx`), `view/fxmock.py` (stand-in with the same contract, `engine.mock = true`, for development and checks).
 Tests: `tests/test_hdfx_web.py` (assets, mock contract, endpoint safety, session choreography on the real tools over the
 synthetic fixtures, node logic tests, headless Chrome on the mock and on the real tools), `fx_web_logic.test.mjs`,
 `fx_web_browser.mjs` (mock: 42 checks), `fx_web_real.mjs` (real tools: any effect, 33 checks on a curve-rich game effect, 10 on the

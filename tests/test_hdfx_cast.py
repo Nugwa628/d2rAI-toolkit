@@ -1,18 +1,18 @@
-"""Lane cast: hdkit.fx.context cast pieces (D2 seed, Charged Bolt path, skill calc, animdata, cast driver). No game files."""
+"""Lane cast: assetkit.fx.context cast pieces (D2 seed, Charged Bolt path, skill calc, animdata, cast driver). No game files."""
 import struct
 import sys
 import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx import context as C  # noqa: E402
+from assetkit.fx import context as C  # noqa: E402
 
 
 class SeedAndPath(unittest.TestCase):
@@ -129,7 +129,7 @@ class BirthTimeXform(unittest.TestCase):
         return SimpleNamespace(env=env, n=0 if frac is None else len(frac))
 
     def test_position_at_the_birth_time(self):
-        from hdkit.fx import vm
+        from assetkit.fx import vm
         f = vm.ENGINE["xform_l2w_f_masked_float3_int_pCtxS"]
         ctx = self._ctx(np.array([0.25, 1.0, 0.5], np.float32))
         out = f(ctx, np.zeros((1, 3), np.float32), np.array([[17]]))
@@ -138,14 +138,14 @@ class BirthTimeXform(unittest.TestCase):
         np.testing.assert_allclose(out, np.ones((3, 3)), atol=1e-6)
 
     def test_without_birth_times_the_frame_end(self):
-        from hdkit.fx import vm
+        from assetkit.fx import vm
         ctx = self._ctx(None)
         ctx.n = 1
         out = vm.ENGINE["xform_l2w_f_masked_float3_int_pCtxS"](ctx, np.zeros((1, 3), np.float32), np.array([[17]]))
         np.testing.assert_allclose(out.reshape(-1, 3)[0], [10, 0, 0])
 
     def test_no_spawn_pos(self):
-        from hdkit.fx import sim
+        from assetkit.fx import sim
         self.assertFalse(hasattr(sim, "SPAWN_POS"))
 
 

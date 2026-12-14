@@ -1,5 +1,5 @@
-// Headless-Chrome check of the hdfx web editor on the REAL tools: `python -m hdkit.view.webserve --fx --fx-roots d2r=<data folder>`
-// (hdkit/fx/api.py behind /api/fx/*), a game effect (Mephisto's ambient smoke by default). What the build offers today is checked
+// Headless-Chrome check of the hdfx web editor on the REAL tools: `python -m assetkit.view.webserve --fx --fx-roots d2r=<data folder>`
+// (assetkit/fx/api.py behind /api/fx/*), a game effect (Mephisto's ambient smoke by default). What the build offers today is checked
 // (list, inspect, property / texture / enable / tint / const / script edits, script validate, history, undo, export); features that need
 // a lane that has not landed (effect graph, simulator, renderer) must say so in the page instead of failing.
 //   node tests/fx_web_real.mjs <base url> <out folder> [effect path] [chrome binary]
@@ -13,7 +13,7 @@ const q = x => JSON.stringify(x);
 let failed = null;
 try {
   await ev(`location.href = ${JSON.stringify(base + "fx.html?open=" + encodeURIComponent(effect))}`);
-  await waitFor(`document.body.dataset.ready`, "page ready", 20000);
+  await waitFor(`document.body?.dataset.ready`, "page ready", 20000);
   await idle();
   check("page ready on the real API", await ev(`document.body.dataset.ready === "1" && document.getElementById("badge").textContent === "fx API"`), await ev(`document.getElementById("msg").textContent`));
   check("effects listed", await ev(`document.querySelectorAll("#results div").length >= 1`));

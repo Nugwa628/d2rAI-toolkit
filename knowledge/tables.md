@@ -24,6 +24,44 @@ Since 3.0 (dataguide `docs/game-mode-split.html`):
   232; levels 138 vs 137; overlay 334 vs 333; skillcalc 127 vs 121 rows; srvdofunc max 171 vs 152; cltdofunc max
   109 vs 97. Both banks have the Warlock class (30 skills) in skills.txt.
 
+### Warlock rows in the LoD bank (build 93847)
+
+Facts from comparing D2R's own `base/` and `excel/` row by row on each table's first column (files only; the game was
+not launched, and tables with repeated keys such as `itemratio` were not compared). In `base/` the Warlock-era rows
+are **disabled placeholders**: the row exists so row numbers match across modes, but it is switched off.
+
+| Table | `base/` (LoD) | `excel/` (RotW) |
+|---|---|---|
+| charstats | `Warlock` row present | same, plus `HealthPotionPercent` 150 and `TwoHandedOffHandRestrictItemType` `grim` (column absent in base) |
+| skills | all 30 Warlock skills present with `InGame` and `reqlevel` blank; the RotW-only rows `Korlic's Bash` and `HeraldThorns` missing | `InGame` 1 |
+| skilldesc | the 31 Warlock descriptions missing | present |
+| itemtypes | `Warlock Item` and `Grimoire` with no `Class` / `StaffMods` | `Class` `war`; `Crafted Sunder Charm` type added |
+| armor | 15 grimoire bases present with blank stats, level and name | full rows |
+| uniqueitems / setitems / runes | 4 uniques with no `code`, 2 sets (8 items) `disabled` 1, 5 runewords incomplete | spawnable and complete |
+| monstats | Warlock summons and the Colossal set with `enabled` 0 | enabled |
+| objects, levels | Colossal altar and statues unnamed; no Colossal Summit row (137 level rows) | named; `Act 5 - Colossal Summit` at id 137 (138 rows) |
+| misc | Worldstone shards present, not spawnable | spawnable; 91 items flagged `AdvancedStashStackable` (0 in base) |
+| cubemain, treasureclassex | 155 recipes, 1138 classes | 72 and 220 more (Worldstone-shard crafting, Sunder Charm upgrades, Terrorize consumables, Herald charms) |
+
+- Dropping the placeholders when a table replaces the LoD bank shifts indexed rows (tables are addressed by row
+  number), the `uniqueitems` / `setitems` / `runes` indexes saves store, and item-type numbers the engine tests
+  (`warl` at row 67). D2R itself keeps them disabled (blank `InGame`, `enabled` 0, `disabled` 1, not spawnable, no
+  recipe).
+- `sounds.txt` and `soundenviron.txt` are read from `excel/` in every mode. `excel/` holds 18 RotW-only sounds
+  (Warlock skills, Worldstone shards, desecrated-zone cues); they have no gameplay effect.
+- A character converted from LoD to RotW (or opened in RotW mode) reads `excel/`. Blizzard's ladder season 16 notes
+  end online conversion for Expansion characters from 16 November; whether offline conversion remains is not
+  checked. The `expansion` cheat command changes a character's version for good when it saves
+  ([cheat-commands.md](cheat-commands.md)).
+- RotW-only flags: the stackable advanced-stash flag is set only in `excel/`, and `disableChronicle` exists only
+  there. Whether the Chronicle, Loot Filter and stackable stash tabs appear in LoD mode is unverified (they are code
+  and UI features sold with the RotW DLC).
+- Strings, HD art and the skill-tree layout are shared by all modes and not banked: Warlock strings and art stay,
+  unreachable once no table row points at them. Character select refusing a Warlock in LoD is code (owner-confirmed
+  in the source project) and holds while the `Warlock` charstats row stays.
+- The LoD bank is D2R's LoD, not 1.09d: it keeps 1.10-2.6 content (newer uniques and sets, the 2.4/2.6 runewords,
+  Sunder Charm uniques, Desecrated boss treasure classes, the uber-boss rows).
+
 ## The schema source: the dataguide
 
 `data/global/dataguide/` (shipped in CASC) is Blizzard's own documentation: `data/files/<table>.js` per table
@@ -52,6 +90,17 @@ validator from these files: it types every cell, checks references, key lengths 
 - Rows counted: **every row except rows whose first cell is `Expansion`**. Blank-key rows are real records
   (monsounds and montype start with one). D2R's own `*Id`/`*ID`/`*hcIdx` comment columns confirm the count.
 - `skilldesc` was re-sorted alphabetically by D2R and is referenced by name only.
+- `skilldesc` behaviour in build 93847. Source: the comments of the classic-port code that rewrites these lines
+  (`shared/classic_import/skilldesc.py`), not a capture in this repo; each is marked as such:
+  - A skill with `SkillRow` 0 is drawn in its page's first cell (a classic client hides it). To keep a skill off the
+    tree, set its `SkillPage` to 0. (Port code comment; unverified in a capture.)
+  - D2R's skilldesc strings carry the value's format code ("Duration: %d seconds"), so a classic line function that
+    prints the text and then the value prints the value twice. (Port code comment; unverified in a capture.)
+  - D2R's own classic line functions print text raw, with no format code ("+%d Percent ..." shows the code as text),
+    so a string with a format code is only safe under the functions and column D2R's lines already use it in.
+    (Port code comment; unverified in a capture.)
+  - The tooltip stacks description lines upward: a line inserted under a built-in line takes that line's slot and the
+    lines above it move up one. (Port code comment; unverified in a capture.)
 - Columns starting with `*` are comments (`*ID`, `*eol`, `*ItemName`...). Keep them but the game ignores them.
 - `*eol` ends some tables: keep it last.
 
@@ -72,6 +121,82 @@ validator from these files: it types every cell, checks references, key lengths 
 8. Formulas: 255 chars max, 32-byte quoted names, no bare negative literals (`(0-N)`), bracketed ternary
    branches.
 
+### New levels: `LevelEntry` and `LevelType` (build 93847)
+
+- An empty `LevelEntry` on a level with a `LevelName` shows "Missing string" in the area banner. Give every new level
+  a `LevelEntry` key that `strings` defines (D2R's own use `Entering<Name>`).
+- A `LevelType` past the last lvltypes row (id 35 in D2R, 36 rows) makes the game read a null row at startup
+  (function FUN_140a13860). A mod that ships no lvltypes.txt of its own must keep every level's `LevelType` within
+  D2R's rows (0 is "None").
+
+## Freeze before release
+
+A character file stores rolled values, ids and bit-packed fields; the tables say how to decode them. After players
+have saves, an edit to a "stored" field misreads old items or moves ids. Decide these before the first release.
+Evidence: fields from `knowledge/saves.md`, the engine-limits notes and a read of a public Rust `.d2s` parser (v96-v105);
+"unverified" means no D2R test was run ([saves.md](saves.md)).
+
+| Table / field | What a save depends on | After release |
+|---|---|---|
+| `itemstatcost` row order (stat id) | item and character stat lists store the id | **Freeze.** Append only, never reorder or delete |
+| `itemstatcost` `Save Bits`, `Save Add`, `Save Param Bits` | width, offset and layer width of every item stat. The `armorclass`, `maxdurability` and `durability` rows also set defense and durability widths | **Freeze** for every row that can appear on an item: the stream is bit-packed, so one wrong width misreads every later field |
+| `itemstatcost` `CSvBits`, `CSvParam` | character stat widths | **Freeze** |
+| `itemstatcost` new stat without `Save Bits` | a stat with no save bits is dropped on reload | give a new item stat its final widths when you add it |
+| `itemstatcost` `Encode`, paired min/max stats, `ValShift` | how a stored value or parameter is split and scaled | treat as frozen (not enumerated; unverified for D2R) |
+| ItemStatCost schema as a whole | recorded in the `.d2rl` sidecar and checked in multiplayer | any change is visible to the loader; the exact warn-or-block rule is not documented |
+| `uniqueitems`, `setitems` row index | stored id (12 bits retail) | **Freeze** in place; append |
+| `runes` row index | stored runeword id (16 bits) | **Freeze**; append |
+| `magicprefix`, `magicsuffix`, `automagic`, `rareprefix`, `raresuffix` row index | stored id (11 or 8 bits retail); the affix tables start with a blank row | **Freeze**; append |
+| `armor` / `weapons` / `misc` `code` | stored as a Huffman-coded item code. The table the code sits in decides whether defense, durability and quantity bits follow | **Freeze** existing codes; never move a code between tables or delete it |
+| Base `invwidth` / `invheight`, `inventory.txt` grids | stored x, y | shrinking can strand stored items; a bad placement on a custom page stops the load (unverified for stock grids) |
+| `itemtypes` | engine code tests numbered types (75 rune, 77 hpot, ...); charm, scroll/book and body-part classification changes which extra bits are read | **Freeze** D2R's rows at D2R's numbers and each existing base's type tree where it changes classification |
+| `skills` row order and `charclass` | class-skill bytes in skill-id order, hotkey skill ids, skill params on items | **Freeze** the order: inserting a class skill shifts every character's points |
+| `levels` ids and `Layer` | waypoints and quests are stored by index (unverified); the automap per `Layer` (< 100) | append only; keep `Layer` < 100 |
+| `hireling` rows | the mercenary type is stored | treat as frozen (unverified) |
+| Plugin id, scope and `logicalId` of every custom page | page identity in extended saves | **Freeze**; keep the provider installed, or its items are dropped after a Recovery backup |
+| `modinfo.json` `savepath` | which folder holds the characters | **Freeze**: a change hides them ([saves.md](saves.md)) |
+
+**Safe after release** (additive, the decoder is unaffected; unverified as a complete list): appending rows to indexed
+tables after the larger bank's count; new uniques, sets, runewords, affixes and bases within the format's widths;
+drop and spawn data (`spawnable`, rarity, treasure classes, gamble, cube); strings; skill, monster and level balance.
+
+**Retroactive but not stored.** These change what an item already in a character does, without touching the save:
+`sets.txt` partial and full bonuses (only a set item's own masked bonus lists are stored), base weapon damage,
+requirements and other base-row values not listed above, `properties` / `itemstatcost` `op` behaviour and the
+meaning of an existing stat, item names and graphics read from the unique or set row. Stored properties stay fixed
+while the rules around them can change; whether base damage or set bonuses count as an "item property" is a policy
+choice for the mod.
+
+Release gate: keep a few retained test characters and load them in each candidate build; the validator does not
+check widths for you.
+
+## Terror Zones
+
+Terror Zones are data plus engine code (build 93847; offline play has had them since patch 2.6, from secondary
+coverage). The schedule and scaling are in `data/hd/global/excel/desecratedzones.json`; nothing else turns them on.
+
+| Part | Where | What it holds |
+|---|---|---|
+| Schedule | `desecrated_zones[0]` | `seed`, `zone_duration_minutes` 30, `break_duration_minutes` 0, `start_time_utc` 2025-12-05 |
+| Zones | `zones`, `manual_zones`, `warnings` | 34 zones (`id` such as `Act1-BurialGrounds`), each a list of `levels` with `level_id`, optional `waypoint_level_id` and `zone_completion_weight` (its engine reader is not found); 5 manual zones, 4 warnings |
+| Per mode, difficulty | `game_difficulties.expansion` and `.rotw`, each `normal`/`nightmare`/`hell` | `ladder_enabled`, `non_ladder_enabled`, `max_herald_tiers`, `defaults` |
+| Scaling | `defaults` | `bound_incl_min` / `bound_incl_max` 3-45 (Normal), 40-71 (Nightmare), 70-96 (Hell); `boost_level` 2 and `boost_experience_percent` 25 in every mode and difficulty (read from 93847's file) |
+| Heralds (RotW Hell only: `max_herald_tiers` is 5 there, 0 elsewhere) | `defaults.herald_tiers` | 5 tiers; zone chance follows a logistic curve (`zone_chance_slope`, `_midpoint`, `_asymptote`, `_vertical_shift`); health, damage and minion boosts; `unique_mod_chance_boosts` |
+| Drops | `monstats.txt`, `superuniques.txt` | `TreasureClassDesecrated*` / `TreasureClassHerald*`, `CannotDesecrate` / `CannotHerald`, `TC Desecrated`; formulas can test `cond(Desecrated)` |
+| Engine | code | region fields from `+0x2e8` and a monster-level bump `0x35b340` inside `0x508f80` ([d2r-93847-addresses.md](d2r-93847-addresses.md)) |
+
+- There is **no zone API**: no plugin call that sets or reads the active zone was found. The SDK's Herald request
+  fails with `NotTerrorZone` outside a zone. Forcing a zone, adding cloned level ids to `zones`, or calling the
+  bump from your own hook is untried.
+- A level in a Terror Zone is rescaled in place and nothing teleports, so the same-act portal rule does not apply.
+- Strings for an "Enable Terror Zones" game setting exist in `ui.json`; whether the offline create screen shows it on
+  93847 is unverified.
+- Turning the whole feature off is data: set `ladder_enabled` / `non_ladder_enabled` false and `max_herald_tiers` 0
+  for every mode and difficulty, and disable the Colossal portal cube row in `excel/` (`excel/base/` has none). The
+  Sunder Charm uniques are not spawnable and drop through these treasure classes, so they go with it. A ready patch:
+  [examples/patches/no-terror-zones.json](../examples/patches/no-terror-zones.json).
+- Hosting your own maps with this system: [new-game-systems.md](new-game-systems.md), "Map hosting".
+
 ## D2R-only columns worth knowing
 
 | Table | Column | Meaning |
@@ -90,59 +215,35 @@ validator from these files: it types every cell, checks references, key lengths 
 | experience | `Warlock` column | |
 
 Classic renames to remember: `Hralti*` -> `Hratli*`, `Drehya*` -> `Anya*`, `NoShldBlock` -> `ShieldBlockOverride`,
-skills `delay` -> `localdelay`, uniqueitems `enabled` -> `spawnable`, missiles `LevRange` merged into `Range`. Row names D2R
-changed: `nehlithak*` -> `nihlathak*`, Sword Mastery -> Blade Mastery, `cr_lancer8` -> `cr_lancer9`. Classic tables with no D2R
-equivalent (nothing reads them): arena, chartemplate, hiredesc, monitempercent, uniquetitle, weaponclass.
+skills `delay` -> `localdelay`, uniqueitems `enabled` -> `spawnable`, missiles `LevRange` merged into `Range`.
 
-Semantics worth knowing (build 93847, read from the code):
+## Table behavior from upstream (build 93847)
 
-- uniqueitems `carry1` is an **int**, and two carried uniques block each other when their carry1 values are equal
-  (not when they are the same unique). Use a distinct value per carry1 unique.
-- difficultylevels gamble columns: the gamble quality roll is 0..99999, unique below the unique column, set below
-  unique + set, rare below the sum of the three, else magic.
-- `data/hd/global/excel/controllerskillsettings.json` is a per-skill JSON table (keyed by skill `id`) for the
-  controller and keyboard Quick Cast: `usageType`, `targetGroup`, `usePredictiveTargeting`, `ignoreTargetOnHold`,
-  `toggleSlotState` (switch the slot instead of casting; vanilla sets it on the Paladin auras), `tapWindowMS`,
-  `skillQueueDeadzoneMS`. Skills missing from it keep zeros.
-- monstats `AI` must be a monai row 0-154: the engine's AI table has 155 entries and anything above runs the
-  empty entry 0 ([engine-limits.md](engine-limits.md)).
-- objects `OperateFn` 23 is the waypoint; its 16 vanilla rows are 119 145 156 157 237 238 288 323 324 398 402 429
-  494 496 511 539.
-- levels.txt has **no town column**: the five vanilla towns are hard-coded.
+Upstream's static reading found that `uniqueitems.carry1` restricts items sharing the same nonzero
+value. Distinct values give independent restrictions. The waypoint object uses `OperateFn` 23, and
+town status comes from five hard-coded level IDs rather than a `levels.txt` column.
 
-How the classic txt loader turns cells into fields (1.14d `0x6bd780`, static reading; D2R's binary tables were not
-checked the same way, so treat these as the classic baseline):
-
-- A number is stored in the field's width keeping its low bits: no clamp and no error. A one-byte field given 256 reads
-  0, given 200 reads 200.
-- Yes/no columns (monstats `npc`, `inTown`, `interact`, `critter`, the monstats2 mode bits) are bit fields: any nonzero
-  number is true.
-- One-byte unsigned fields: monstats `aidel`, `aidel(N)`, `aidel(H)` and `Align`; objects `InitFn` and `Mode0`-`Mode7`
-  (any nonzero Mode byte marks the mode).
-- monstats `Align` is read as one byte and each reader tests one value: monster creation gives 1 the good-alignment
-  stat, 2 the neutral one, any other byte none; a level-scaling step tests for 0, which 3 is not.
-- monstats2 `SizeX` is read as a **signed** byte (`0x620510`), so 128-255 is a negative size, with these effects:
-  - melee range: 8 or more subtiles from a target of size 0-3 on either axis, the monster counts as in melee range at
-    any distance, because the far path of GetDistanceBetweenUnits (`0x641672`) wraps; closer in, the near table
-    counts it as a small unit;
-  - AI_GetWeightedDistanceToPoint (`0x5dc480`) returns 0 for every point;
-  - Blood Raven's leash (`0x5e641d`-`0x5e648e`): the target's distance from home still works, but both checks of her
-    own distance always see 0, so the "over 50 from home, go back" check (`0x5e6430`) never fires and the "run until
-    within 5" check (`0x5e648b`) always passes.
-  Keep monstats2 `SizeX` at 0-127.
+The per-skill `data/hd/global/excel/controllerskillsettings.json` controls controller and keyboard
+Quick Cast behavior. `toggleSlotState` switches the slot without casting. Vanilla sets it for
+Paladin auras. Skills without an entry keep zero defaults. See the [upstream audit](upstream-engine-research.md).
 
 ## Per-table cheat sheet for overhaul work
 
 | Table | Key / ID | What to watch |
 |---|---|---|
-| **skills** | `skill` (47), row = ID | `charclass` (30 per class in retail), `skilldesc`, `srvstfunc`/`srvdofunc`/`srvstopfunc`, `cltstfunc`/`cltdofunc`/`cltstopfunc`, `anim`/`seqtrans` (SQ for sequences), `seqnum`, `aurastate`/`passivestate`/`auratargetstate`, `aurastat1-6` + `aurastatcalc1-6`, `aurarangecalc`, `aurafilter`, `calc1-10` (Raven-AI pets read their attack count from `calc3`), `Param1-8` (+9-14), `srvmissile(a/b/c)`, `cltmissile(a/b/c)`, `summon`/`pettype`/`summode`/`petmax`, `mana`/`lvlmana`/`minmana`/`manashift`, `localdelay`, `reqlevel`, `reqskill1-3`, `skpoints` (cost formula; 999 = cannot learn), `leftskill`/`rightskill` (D2R's picker honours them: `rightskill 1` on every active skill, innate ones too), `InTown`. D2R function maxima: srvdo 171, cltdo 109, srvst 70, cltst 61 |
+| **skills** | `skill` (47), row = ID | `charclass` (30 per class in retail), `skilldesc`, `srvstfunc`/`srvdofunc`/`srvstopfunc`, `cltstfunc`/`cltdofunc`/`cltstopfunc`, `anim`/`seqtrans` (SQ for sequences), `seqnum`, `aurastate`/`passivestate`/`auratargetstate`, `aurastat1-6` + `aurastatcalc1-6`, `aurarangecalc`, `aurafilter`, `calc1-10` (Raven-AI pets read their attack count from `calc3`), `Param1-8` (+9-14), `srvmissile(a/b/c)`, `cltmissile(a/b/c)`, `summon`/`pettype`/`summode`/`petmax`, `mana`/`lvlmana`/`minmana`/`manashift`, `localdelay`, `reqlevel`, `reqskill1-3`, `skpoints` (cost formula; 999 = cannot learn), `leftskill`/`rightskill` (D2R's picker honours them: `rightskill 1` on every active skill, innate ones too), `InTown`. D2R function maxima: srvdo 171, cltdo 109, srvst 70 (table 91-94 slots), cltst 61 (table 70 slots) |
 | **skilldesc** | `skilldesc` | `SkillPage` (tab), `SkillRow`, `SkillColumn`, `ListRow`, `IconCel` (frame in the class icon strip: 2 frames per icon, normal + pressed; class-less skills read one shared sheet, and a classic mod's shared sheet may hold one frame per icon), `str name/short/long/alt`, `descline*`/`dsc2line*`/`dsc3line*` + text a/b + calc a/b. A line type whose text is missing asserts |
-| **missiles** | `Missile` (31), row = ID | `pCltDoFunc`/`pCltHitFunc`/`pSrvDoFunc`/`pSrvHitFunc` (free: srv hit 61-70, srv do 46-54), `Param1-5`, `CltParam1-5`, `sHitPar1-3`, `cHitPar1-3`, `SrvCalc1`, `CltCalc1`, `SHitCalc1`, `CHitCalc1`, `DmgCalc1`, `Range` (expression; classic `LevRange` merged in). **Server hit 6 spawns the monstats row in `sHitPar1`**: remap it when monstats rows move, `CelFile` (classic only), `SubMissile1-3`, `HitSubMissile1-4`, `Skill`. HD look comes from `hd/missiles/missiles.json` by name |
+| **missiles** | `Missile` (31), row = ID | `pCltDoFunc`/`pCltHitFunc`/`pSrvDoFunc`/`pSrvHitFunc` (free: srv hit 61-70, srv do 46-53), `Param1-5`, `CltParam1-5`, `sHitPar1-3`, `cHitPar1-3`, `SrvCalc1`, `CltCalc1`, `SHitCalc1`, `CHitCalc1`, `DmgCalc1`, `Range` (expression; classic `LevRange` merged in). **Server hit 6 spawns the monstats row in `sHitPar1`**: remap it when monstats rows move, `CelFile` (classic only), `SubMissile1-3`, `HitSubMissile1-4`, `Skill`. HD look comes from `hd/missiles/missiles.json` by name |
 | **states** | `state` (47), row = ID | `overlay1-4`, `castoverlay`, `removerlay`, `pgsvoverlay`, `stat`, `setfunc`/`remfunc`, `missile`, `skill`, `colorshift`, `nosend` (not synced to clients). Above 511 states D2R asserts at load; D2RLoader 1.3.1 syncs wide states |
 | **overlay** | `overlay` (47), row = ID | `Filename` (classic DCC), **`Character`** (HD folder), `Trans`, `AnimRate`, `Height1-4` |
 | **monstats** | `Id` (47), row = ID | `BaseId`/`NextInClass`, `MonStatsEx` (monstats2 row; blank = row 0), `MonType`, `AI`, `Code` (classic animation set, also used in HD for timing), `Skill1-8` + `Sk1mode-Sk8mode` (a **monmode code or a monseq name**), `TreasureClass*`, `coldeffect` (signed), `spawnx/spawny` (signed), per-difficulty columns `(N)`/`(H)` |
 | **monstats2** | `Id`, row = ID | visual columns: sizes, `HitClass`, part variants, modes `m*`/directions `d*`, `isSel`/`isAtt` (hover/target), `noGfxHitTest`, `automapCel`, `Light`, `Utrans` |
-| **armor / weapons / misc** | `code` (4 chars) | `type`/`type2` (itemtypes), `namestr` (string key), `invfile`/`uniqueinvfile`/`setinvfile`, `invwidth`/`invheight`, `normcode`/`ubercode`/`ultracode` (armor/weapons tiers), `level`/`levelreq`, `spawnable`, vendor `*Min/*Max` columns, misc `pSpell` (0-19), `spellicon` (signed, -1 none), `stat1-3`/`calc1-3` (timed potion `pSpell` 3: calc is the total over `len` for hp / mana / manarecovery / hpregen, a per-frame value for other stats), `state`/`cstate1-2`, `len`. HD picture: `hd/items/items.json` by code |
+
+### Item and affix tables
+
+| Table | Key / ID | What to watch |
+|---|---|---|
+| **armor / weapons / misc** | `code` (3 characters in D2R alone: it keys `items.json` by the first 3 characters, so a 4-character code finds no picture and spawns nothing; D2RLoader 1.4.x supports 4; see hd-graphics.md) | `type`/`type2` (itemtypes), `namestr` (string key), `invfile`/`uniqueinvfile`/`setinvfile`, `invwidth`/`invheight`, `normcode`/`ubercode`/`ultracode` (armor/weapons tiers), `level`/`levelreq`, `spawnable`, vendor `*Min/*Max` columns, misc `pSpell` (0-19), `spellicon` (signed, -1 none), `stat1-3`/`calc1-3` (timed potion `pSpell` 3: calc is the total over `len` for hp / mana / manarecovery / hpregen, a per-frame value for other stats), `state`/`cstate1-2`, `len`. HD picture: `hd/items/items.json` by code |
 | **itemtypes** | `Code` | `Equiv1/2` (parent types: the type tree drives affixes, auto TCs, sockets), `BodyLoc1/2`, `MaxSockets1-3` + thresholds, `TreasureClass` (auto `weapN`/`armoN`), `StorePage`, `Class`, `VarInvGfx`/`InvGfx1-6` |
 | **uniqueitems** | `index` | `code` (base item), `lvl`, `lvl req`, `rarity`, `spawnable`, `nolimit`, `prop1-12` + `par`/`min`/`max`, `invfile`. HD picture: `hd/items/uniques.json` key = index lowercased, spaces/hyphens `_`, apostrophes dropped |
 | **setitems / sets** | `index` | setitems `set` (sets.index), `item`, `prop1-9`, `aprop1a..5b` (partial bonuses); sets `PCode2a..5b` (2-5 items worn), `FCode1-8` (full set). **Max 6 items per set** |
@@ -151,6 +252,11 @@ checked the same way, so treat these as the classic baseline):
 | **properties** | `code` (47), row = ID | `func1-7` (D2R uses 1-25, 36), `stat1-7` (itemstatcost), `set`/`val`. Items reference properties by code |
 | **itemstatcost** | `Stat` (47), row = ID | `Signed`, `Send Bits`/`Send Param Bits` (network), `Saved`, `CSvBits`/`CSvParam` (character save width), `Save Bits`/`Save Add`/`Save Param Bits` (item save width), `Encode` (a property with function 28, "layer = param", on a stat with no `Save Param Bits` makes D2R's item writer fail: the client crashes when the item drops), `op`/`op param`/`op base`/`op stat1-3` (derived stats), `descpriority`/`descfunc` (D2R uses 5-29)/`descval`/`descstrpos`/`descstrneg`/`descstr2`, `dgrp*`. **Widths change the save format**: decide them before players have saves |
 | **treasureclassex** | `Treasure Class` | `group`, `level`, `Picks`, `Unique/Set/Rare/Magic` ratios, `NoDrop`, `Item1-10` + `Prob1-10` (items by code; quoted entries with modifiers like `"gld,mul=2560"`), `ConditionCalc`. Auto classes `weapN`/`armoN` pull every spawnable base of that level band: remove vanilla bases you don't want dropping |
+
+### World and character tables
+
+| Table | Key / ID | What to watch |
+|---|---|---|
 | **levels** | `Name`, `Id` (row = ID) | `Act`, `LevelType` (lvltypes row, **0-35 only for automap**), `DrlgType`, `SubType`, `Teleport` (0 no, 1 yes, 2 only with a clear line), `Vis0-7`/`Warp0-7`, `MonLvl*`, `MonDen*`, `mon1-25`/`nmon1-25`/`umon*`, `Waypoint`, `Quest`, `Portal`, `Layer` (**< 100**: index into the 100-bucket per-character map memory), `Position` (1 = arrive in a random entry room of the maze preset: **clear it on new maze levels** that have none, or the game crashes on entry). Level portal links are bytes in many places: keep IDs <= 255 |
 | **lvlprest / lvltypes / lvlwarp / lvlmaze / lvlsub** | lvlprest `Def`, lvltypes `Name` (36 types + `Expansion` row) | lvlprest `File1-6` (.ds1 maps), lvltypes `File 1-32` (.dt1 tiles). Ship every tile file referenced. .ds1 maps hold object IDs by number |
 | **automap** | (`LevelName`, `TileName`, `Style`, `StartSequence`, `EndSequence`, `Cel1-4`) | `LevelName` must be one of the 36 lvltypes names in a reformatted form ("Act 1 - Town" -> "1 Town"); others assert `ii < NUM_LEVEL_TYPES`. `Cel1-4` **<= 1498** (the atlas has 1,499 cels; a higher cel stored in a character's map memory hangs the next save) |
@@ -163,31 +269,76 @@ checked the same way, so treat these as the classic baseline):
 | **plrmode / monmode** | row = mode index | Keep D2R's `Code` column exactly (Sequence `SQ`, Knockback `KB`; the `Token` column is `GH` for both) |
 | **skillcalc / misscalc** | row = code number | D2R's rows first in D2R's order; append new codes (they need a plugin to evaluate) |
 
-## In-memory records the server reads (build 93847)
+## Cube recipe fields
+- `description` (description used by modkit lookup, any text), `enabled` 1, `version` 100 (expansion), `min diff`, `class` (restrict).
+- Inputs: `numinputs` (total item count), `input 1-7`: an item code, item type, unique/set name in quotes, with
+  qualifiers after commas: `"rin,mag"` (magic ring), `qty=3`, `sock=2`, `nos` (no sockets), `pre=`/`suf=`, `upg`,
+  `bas`/`exc`/`eli`, `nru`, `noe`. Quote a cell with commas.
+- Output: `output` (code, type, "Cow Portal", "Pandemonium Portal", "Red Portal,lvl=<level id>" (a red portal to any level of the same act), "useitem", "usetype", ...) with qualifiers
+  (`mag`, `rar`, `uni`, `set`, `crf`, `tmp`, `sock=N`, `rep`, `rch`, `pre=`, `suf=`, `reg`, `exc`, `eli`,
+  `uns`, `rem`), `lvl`/`plvl`/`ilvl` (item level rules), `mod 1-5` + `chance`/`param`/`min`/`max` (properties);
+  `output b`/`output c` with the same columns for extra outputs.
 
-Static reading; how the values are used is in [units-stats.md](units-stats.md) and
-[combat-formulas.md](combat-formulas.md).
+## Base item and vendor fields
 
-| What | Value (build 93847) | Confidence |
-|-|-|-|
-| itemstatcost flags (record `+0x04`) | bit 0 `Send Other`, 1 `Signed`, 2 `damagerelated`, 3 `direct`, 8 `UpdateAnimRate`, 9 `fMin`, 10 `fCallback`, 11 `Saved`, 12 `CSvSigned` | high |
-| itemstatcost derived fields | `+0x4d` "is an op base", `+0x4e` "has op data", `+0x4f` "op applies to items" (op 4/5), `+0x50` op, `+0x54` op stats (3), `+0x5a` dependents (64 u16, end `0xffff`), `+0xda` op data (16 entries of 6 bytes: op base, stat, op, param) | high |
-| Op table loader | `0x31e310`: fills `+0x5a..+0xda` with `0xffff`, then per stat in row order sets op base, dependents and op data; an op outside 1-13 becomes 0. A stat counts as an op base even when its op stat names no valid stat | high |
-| states `nosend` | bit 0 of the byte at states record `+0x10` | high |
-| `op base`, `op stat1-3`, `maxstat`, states `stat` | hold stat **names**, resolved at load | high |
-| `*ID` comment columns | can disagree with the row index; the row index is the id | high |
-| charstats | 8 class rows after dropping `Expansion` (7 = Warlock); per-point values in quarter points | high |
-| hireling names | hireling `NameFirst` / `NameLast` are string keys; the mercenary names live in `data/local/lng/strings/mercenaries.json`, an array of entries with `id` and `Key` (plus the texts), so a key resolves to its entry's `id`. The first (`merc01`) is id 3411 in 93847 | medium |
+Set `name`/`namestr` and give the name a string in `item-names.json`. The clone's damage/defence,
+`reqstr`/`reqdex`, `gemsockets`, `rarity` and `cost` are separate from item level and requirements.
+For gems/runes as socket fillers, `gems.txt` has `weaponMod`/`helmMod`/`shieldMod` 1–3 per target.
+The classic picture is the DC6 named by `invfile`; for the HD entry see [item pictures](hd-graphics.md#item-pictures).
+New stat behavior (procs, conversions) needs engine support; new display can use vanilla descfuncs.
+For drops, layer and save-width limits see [item limits](engine-limits.md#items-inventory-sets-runes-cube).
 
-**`expfield.d2`** (loader `0x3e3150`, walk `0x3e33b0`; high for the layout): a version word, then
-the width and the height as dwords. The x centre comes from the first size word and the y centre from the second;
-rows step with a fixed stride of 256. The vanilla file is square, so a reader that swaps the two words only fails on a
-non-square file. `animdata.d2` is the other binary file in `data/global/` the server side reads
-([monsters-spawn.md](monsters-spawn.md)).
+Vendor stock lives in `<Vendor>Min/Max/MagicMin/MagicMax/MagicLvl` on weapons, armor and misc. Vendors include
+Charsi, Gheed, Akara, Fara, Lysander, Drognan, Hratli, Alkor, Ormus, Elzix, Asheara, Cain, Halbu, Jamella,
+Larzuk, Malah and Anya.
 
-**Volume.** The vanilla `excel/` bank plus those two files is 69 files and about 2.9 MB, about 1.15 million cells
-once every row is padded to its header width (observed). A wide header over many short lines can hold millions of
-cells in a few KiB: cap cells, not just bytes, in any external reader.
+## Treasure classes and affixes
+
+In `treasureclassex`, negative `Picks` selects each item for its stated count. Entries can be base codes,
+other TC names, unique/set names or automatic `weapN`/`armoN` classes (item levels grouped in steps of 3).
+Monsters use `TreasureClass` / `TreasureClassChamp` / `TreasureClassUnique` / `TreasureClassQuest` with
+`(N)`/`(H)` variants and `TreasureClassDesecrated*` for Terror Zones. Superuniques use `TC`. For affix name
+strings see `name` in affix rows and `rareprefix`/`raresuffix` for rare item names. The per-table cheat
+sheet above lists spawn, level, group, weighting and item type fields.
+
+## Monster records and skills
+
+1. Clone `monstats` for behavior. In addition to the cheat sheet, set `NameStr`, `Level`, `minHP`/`maxHP`,
+   `AC`, `Exp`, `A1MinD`/`A1MaxD`/`A1TH`, `ResDm`/`ResMa`/`ResFi`/`ResLi`/`ResCo`/`ResPo`, `Velocity`/`Run`,
+   `aip1-8`, `MissA1` etc., `minion1/2`, `PartyMin/Max` and `MinGrp/MaxGrp` as applicable. Use difficulty
+   variants where present. `AI` selects a `monai.txt` behavior which decides which `Skill1-8` slot to cast.
+   Choose an AI that casts the way you need. Pair each skill with its `Sk*lvl` and a real `Sk*mode`
+   (monmode such as `S1`, `A2` or `SC`, or a monseq name).
+2. Clone `monstats2` for graphics. Set body parts (`HD` through `S8`), mode flags (`mDT` through `mRN`),
+   size, light, selection and `Height`. Palette shifts such as `Utrans` only affect classic mode.
+   Reuse the right animation `Code` and map the exact `Id` for [HD](hd-graphics.md#monsters).
+3. Add a `string` op in `monsters.json` for `NameStr`.
+
+## Monster spawns and difficulty
+
+- `superuniques` uses `Superunique` (key), `Name` (string), `Class` (monstats Id), `Mod1-3` (monumod),
+  `MinGrp/MaxGrp` and `TC`/`TC(N)`/`TC(H)`. Placement comes from presets or quests. New `monumod` behavior
+  beyond existing functions requires engine code. Quest monsters and act bosses keep their role.
+- In `levels`, `mon1-25` are normal spawns, `nmon1-25` nightmare/hell spawns, and `umon1-25` unique candidates.
+  `NumMon` counts the mon slots used; `MonUMin/MonUMax*` control unique packs. `MonDen*` controls density.
+- `MonLvl`/`MonLvl(N)`/`MonLvl(H)` and `MonLvlEx*` set area levels (the Ex columns are expansion).
+  `monlvl` has per-level scaling with separate L columns by difficulty. `difficultylevels` controls resist
+  penalties, mercenary/pet rules and drops. Check [level limits](engine-limits.md#levels-and-areas)
+  before changing maps and automap behavior.
+
+## Skill damage and animation fields
+
+- **Damage**: `EType` / `EMin` / `EMax` / `EMinLev1-5` / `EMaxLev1-5` (elemental), `MinDam`/`MaxDam` +
+  `MinLevDam1-5` (physical), all scaled by `HitShift` (8 = whole points, lower = fractions of a point; keep the
+  clone's), `ELen` + `ELevLen1-3` in frames (25 per second) for cold/poison/burn lengths, `SrcDam` = share of weapon
+  damage (128 = 100%).
+  Synergies: `EDmgSymPerCalc` / `DmgSymPerCalc` formulas like `(skill('Ice Bolt'.blvl)+skill('Ice Blast'.blvl))*15`.
+- **Animation**: `anim` must be a plrmode code (`SC` cast, `A1`/`A2` attack, `S1`-`S4` special, `TH` throw, `KK` kick,
+  `SQ` sequence). `GH` is *get hit*, never a skill animation. `SQ` needs `seqnum`/`seqtrans` from a vanilla sequence
+  skill and an HD state (the op copies one: `hdSequenceLike` must be a skill of the same class that has one, e.g.
+  Whirlwind, Zeal, Fend, Strafe, Double Swing). Skills built on Whirlwind's functions keep its stop functions
+  (srvstopfunc/cltstopfunc 1); without them the spin never ends.
+- **Mana**: `mana`, `lvlmana`, `minmana`, `manashift` (mana = (mana + lvlmana*(lvl-1)) << manashift >> 8).
 
 ## Mod folder layout under D2RLoader (as the port installed it)
 
@@ -196,7 +347,7 @@ cells in a few KiB: cap cells, not just bytes, in any external reader.
   <Mod>.mpq/modinfo.json            {"name": "<Mod>", "savepath": "<Mod>/"}   (own save folder)
   <Mod>.mpq/data/...                folder-style MPQ: global/excel, local/lng, hd/..., global/dataversionbuild.txt
   modinfo.json                      copy (D2RLoader guide layout)
-  d2rloader/metadata.json           {"schemaVersion": 1, "metadata": {...}}  (no "namespace": native strings)
+  d2rloader/metadata.json           {"schemaVersion": 1, "metadata": {...}}  (+ top-level "namespace" when mod.json has one; none = native strings)
   d2rloader/config/d2rloader.toml   [d2rcore.save_format] mode = "extended"   (wider IDs in saves)
   d2rloader/plugins/<plugin>.dll    mod-scoped plugins
 ```

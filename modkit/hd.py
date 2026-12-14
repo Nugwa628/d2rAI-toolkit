@@ -71,6 +71,14 @@ def sequence_skills(sm: dict) -> set[int]:
     return {s["skillIndex"] for s in sm["states"] if s.get("modeId") == SEQUENCE_MODE and "skillIndex" in s}
 
 
+def unresolved_bindings(sm: dict) -> list[tuple[str, str]]:
+    """(state, animation) for each animationBindings name the state machine's own `animations` list does not declare.
+    The HD unit plays nothing in such a state (D2R's own state machines have none)."""
+    have = {a.get("name") for a in sm.get("animations") or []}
+    return [(st.get("_name") or st.get("name", "?"), a) for st in sm.get("states") or []
+            for names in (st.get("animationBindings") or {}).values() for a in names if a not in have]
+
+
 def icon_paths(charclass: str) -> tuple[str, str]:
     """(HD sprite, classic DC6) of a class's skill icon strip."""
     folder, prefix = CLASSES[charclass]

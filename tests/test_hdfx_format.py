@@ -1,4 +1,4 @@
-"""Unit tests of hdkit/fx (schema, pfile, graph, CLI) on synthetic `.particles` files built here; a corpus check
+"""Unit tests of assetkit/fx (schema, pfile, graph, CLI) on synthetic `.particles` files built here; a corpus check
 runs when D2R's extracted hd/vfx is present (HDFX_CORPUS or the shared cache), else it is skipped.
 Run: python -m unittest tests.test_hdfx_format"""
 import io
@@ -13,13 +13,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.formats import hd_particles as hp  # noqa: E402
-from hdkit.fx import graph, schema  # noqa: E402
-from hdkit.fx import __main__ as cli  # noqa: E402
-from hdkit.fx.pfile import PFile, PObj  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.formats import hd_particles as hp  # noqa: E402
+from assetkit.fx import graph, schema  # noqa: E402
+from assetkit.fx import __main__ as cli  # noqa: E402
+from assetkit.fx.pfile import PFile, PObj  # noqa: E402
 
 CORPUS = Path((os.environ.get("HDFX_CORPUS") or "/nonexistent"))
 MEPHISTO = "hd/vfx/particles/character/enemy/mephisto/vfx_mephisto_ambient.particles"
@@ -330,7 +330,7 @@ class CliTest(unittest.TestCase):
 
 @unittest.skipUnless((CORPUS / MEPHISTO).is_file(), "D2R hd/vfx corpus not present")
 class CorpusTest(unittest.TestCase):
-    """A sample of the corpus (every 25th file; `python -m hdkit.fx roundtrip <root>` does all of them)."""
+    """A sample of the corpus (every 25th file; `python -m assetkit.fx roundtrip <root>` does all of them)."""
 
     def test_sample_roundtrip(self):
         files = sorted(CORPUS.rglob("*.particles"))[::25]
@@ -356,7 +356,7 @@ class CorpusTest(unittest.TestCase):
         self.assertEqual(len(graph.load(out).renderers), 2)
 
     def test_golden_dumps(self):
-        """`python -m hdkit.fx dump` output equals the golden dumps (when they are present)."""
+        """`python -m assetkit.fx dump` output equals the golden dumps (when they are present)."""
         golden = sorted(GOLDEN.glob("vfx_*.json"))
         if not golden:
             self.skipTest("no golden dumps")

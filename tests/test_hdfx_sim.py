@@ -1,4 +1,4 @@
-"""Tests of the particle life/kill rule of hdkit.fx.sim, as read from D2R.exe (lane vmfix, docs/hdfx-vm-re.md
+"""Tests of the particle life/kill rule of assetkit.fx.sim, as read from D2R.exe (lane vmfix, docs/hdfx-vm-re.md
 "Life, death and the dying evolve").
 
 The helpers and Sim._page are tested on a synthetic effect (no game files); with the current-build corpus present
@@ -11,13 +11,13 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import sim as S  # noqa: E402
+from assetkit.fx import sim as S  # noqa: E402
 from tests.test_hdfx_vm import synthetic_effect  # noqa: E402
 
 F32, I32 = np.float32, np.int32

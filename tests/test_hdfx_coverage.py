@@ -1,4 +1,4 @@
-"""Unit tests of hdkit/fx/coverage.py (the per-effect survey of D2R's HD particle files) on the synthetic files of
+"""Unit tests of assetkit/fx/coverage.py (the per-effect survey of D2R's HD particle files) on the synthetic files of
 tests/fixtures/hdfx/ (built by make_hdfx_fixtures.py; no game files).
 Run: python -m unittest discover -s tests -p "test_hd*.py" """
 import contextlib
@@ -14,10 +14,10 @@ sys.path.insert(0, str(HERE.parents[0]))                # the repository root
 sys.path.insert(0, str(HERE))                           # tests/ (make_hdfx_fixtures)
 import make_hdfx_fixtures as mk  # noqa: E402
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
-from hdkit.fx import coverage as cv  # noqa: E402
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
+from assetkit.fx import coverage as cv  # noqa: E402
 
 FIXTURES = mk.FIXTURES
 

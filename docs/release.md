@@ -22,7 +22,8 @@ python release/release_config.py check             # lists the settings that are
 Set up the download host once ([The download host](#the-download-host)). Then, for every release:
 
 ```sh
-# 1. Bump the version where the project keeps it, and add a "### 1.0.1" section to CHANGELOG.md. Commit both.
+# 1. Bump the version where the project keeps it, and rename "### Unreleased" in CHANGELOG.md to "### 1.0.1 (<date>)"
+#    (the PRs added changelog.d/ fragments; the stager folds them in). Commit both.
 # 2. One script does the rest. It stops at the first error.
 bash release/release.sh 1.0.1 --mod-dir path/to/MyMod --plugin build/my-plugin.dll --plugin-version 1.0.1 \
     --downloader build/MyMod-Downloader.exe
@@ -88,11 +89,16 @@ Three ideas carry the whole design:
 1. **Bump the version** in the one place your project keeps it (plugin version, mod metadata, and the downloader's
    `downloader/VERSION` if the downloader changed). A version is `1.2.3`, or `1.2.3-rc1` for a pre-release. A leading
    `v` is dropped.
-2. **Write the changelog section** `### <version>` ([Release notes](#release-notes)).
+2. **Name the changelog section** `### <version>`: rename `### Unreleased`; the content comes from the `changelog.d/` fragments, never from a hand-written section ([Release notes](#release-notes)).
 3. **Commit.** `release.sh` refuses a checkout with uncommitted changes to tracked files (`--allow-dirty` skips this).
    A pure line-ending change in a generated file is not a reason to block, but a real content change must be committed.
 4. **Check the config:** `python release/release_config.py check`. It lists settings that still hold placeholder text.
    `python release/release_config.py get site.url` prints one value.
+5. **Rehearse it (optional).** `python release/release_validate.py dist` runs the launcher's validate-release
+   (`RESURRECTED_VALIDATE_RELEASE`) on a staged `dist/` before any upload: exit 0 valid, 2 not set up, else refused.
+   `python release/release_rehearsal.py apply --src <unpacked folder> --manifest M [--old-manifest OLD] --mod-dir DIR`
+   installs, upgrades or rolls back a test slot the way the launcher's Update does (player-edited `shipped_default`
+   files stay); `verify` with the same manifests exits 1 and lists every missing, changed or stale file.
 
 ## release.sh
 
@@ -138,7 +144,7 @@ subcommand (`publish_release.py --config FILE publish ...`).
 
 ```sh
 python release/package_release.py --mod-dir path/to/MyMod --version 1.0.1 [--plugin DLL [--plugin-version V]] \
-    [--game-extract DIR] [--incomplete] [--nexus] [--out dist]
+    [--game-extract DIR] [--incomplete] [--nexus] [--out dist] [--game-exe D2R.exe] [--notes notes.md]
 ```
 
 Writes into `dist/` (`package.dist`):
@@ -146,14 +152,20 @@ Writes into `dist/` (`package.dist`):
 | File | Content |
 |---|---|
 | `<Folder>-<version>.7z` (for example `MyMod-1.0.1-rc1.7z` for a pre-release) | The manual download. Solid LZMA2 7z (`-mx7`) with the mod folder at the top. Time stamps are left out and file times are fixed, so one 7-Zip build always makes the same archive from the same folder. |
-| `release-manifest.json` | The manifest ([schema below](#release-manifest)) with every file's size and sha256. |
+| `downloader-manifest.json` | The self-hosted downloader's manifest ([schema below](#release-manifest)) with every file's size and sha256. `publish_release.py` uploads it to the host as `releases/<v>/release-manifest.json`. |
+| `release-manifest.json`, `feed.json` | Only with `[catalog]` set: schema 3 for the Resurrected launcher ([below](#launcher-release-schema-3)). |
 | `RELEASE_NOTES-1.0.1.md` | A skeleton: requirements and install steps. Fill in the `TODO` parts if you ship it. |
-| `SHA256SUMS` | sha256 of the three files above (`sha256sum -c` format). |
+| `SHA256SUMS` | sha256 of the files above (`sha256sum -c` format). With `[catalog]` set, only of the GitHub release assets: the 7z, `release-manifest.json` and `feed.json`. |
 
-It copies the folder to `dist/stage/` first and works on the copy. It **refuses** to package files that match
-`package.forbidden`: test-harness files, `imgui.ini`, `debugsettings.json`, `input-bindings.toml`, saves and their
-sidecars (`.d2s .d2i .d2x ...`), logs and dumps. `--incomplete` makes a CI package without the game data: the manifest
-says `complete: false`, the 7z gets `-incomplete` in its name, and publishing it to `stable` is refused.
+It copies the folder to `dist/stage/` first and works on the copy (a pack run of a folder named `mod.folder`,
+without `--plugin`, `--game-extract`, `--nexus` or links in it, only reads it and makes no copy). A `--mod-dir` inside
+`<out>/stage/`, or an `--out` inside the mod folder or a folder linked from it (for `stage.py`: inside `out/data/`, or
+`generated/companions/` when `stage.companions` is on, or a folder linked from them), is refused before anything is
+written, and so is a link in those folders back to a folder above it (the copy would never end). It **refuses** to
+package files that match `package.forbidden`: test-harness files, `imgui.ini`, `debugsettings.json`,
+`input-bindings.toml`, saves and their sidecars (`.d2s .d2i .d2x ...`), logs and dumps. `--incomplete` makes a CI
+package without the game data: the manifest says `complete: false`, the 7z gets `-incomplete` in its name, and
+publishing it to `stable` is refused.
 `--nexus` also writes `<Folder>-<version>-nexus.7z`: the same folder plus an `INSTALL.txt` for players who extract it by
 hand, ready to upload to Nexus Mods ([distribution.md](./distribution.md#a-nexus-ready-archive)).
 
@@ -225,11 +237,296 @@ install links to the downloader and the 7z on your site. The 7z is **not** attac
 `--downloader` attaches the small exe. A version with `-` in it (`1.0.1-rc1`) becomes a pre-release. `--dry-run` prints
 the tag and body and needs no token. Repositories and tokens come from `[repos]`; the token is never printed.
 
+### Launcher release (schema 3)
+
+The Resurrected launcher reads a schema 3 `release-manifest.json` and a `feed.json` from GitHub release assets (wire
+format: the launcher's `docs/specs/release-manifest.md`).
+
+**Once per project**, in `release.toml` (`product_id` turns schema 3 on):
+
+```toml
+[repos]
+github = "your-name/your-mod"      # the GitHub repository the releases go to
+[package]
+preserve = ["d2rloader/config/d2rloader.toml", "d2rloader/config/filter.json"]   # become shipped_default
+[catalog]
+product_id = "mymod"               # stable machine ID, never changes
+upcoming = []                      # other product IDs the feed lists as upcoming
+required_settings = [{file = "d2rloader/config/d2rloader.toml", key = "d2rcore.save_format.mode", value = "extended"}]
+loader_series = ["1.4"]            # the D2RLoader series the release supports: every 1.4.x patch and prerelease
+```
+
+`loader_series` is the [loader-series contract](#loader-series) the launcher reads from the release after 0.2.0
+(launcher #313). Older releases pinned exact versions instead: `loader_versions` and `loader_files` (or
+`stage.loader_from_game`), which `loader_series` replaces.
+
+The launcher's feed URL is then `https://github.com/<repos.github>/releases/latest/download/feed.json`, unless the
+products share one feed ([Shared catalog feed](#shared-catalog-feed)).
+
+**Every release**, with the game closed and `gh` signed in to an account that can create releases there:
+
+1. Write the patch notes for players into a file (or a `### <version>` section in `repos.changelog`, the default).
+2. Package, with the real `D2R.exe` the release was tested with:
+   ```sh
+   python release/package_release.py --mod-dir path/to/MyMod --version 0.2.0-alpha --game-exe "<D2R folder>/D2R.exe" --notes notes.md
+   ```
+   It prints every problem and writes nothing if the launcher would refuse the release.
+   **One release for several game builds** (for example 3.4 and 3.3): repeat `--game-exe`, once per game folder
+   (`stage.py`: the `--game` folder's exe plus `--extra-game-exe D2R.exe`, repeatable). `compatibility.game_builds` then
+   holds one entry per exe, and the launcher accepts a D2R.exe that matches any of them. With several exes each entry's
+   `build` label is the `Version` in the `.build.info` beside that exe (an exe without one is refused), not `[game]`;
+   the notes and README name every build ("build 95032 or 93847"). One exe works as before, labelled from `[game]`.
+   The folders are only read.
+3. Build the launcher's validator once (and again after launcher updates), in a checkout of the launcher:
+   ```sh
+   cd resurrected-launcher/src-tauri
+   cargo build --example validate-release
+   ```
+   and point `RESURRECTED_VALIDATE_RELEASE` at `target/debug/examples/validate-release.exe`. A real publish refuses to
+   run without it unless you pass `--skip-launcher-validation`.
+4. Dry run: all checks, read-only `gh release view` calls (it fails the same way as a real run when the tag is already
+   public or older than the current Latest), the remaining gh commands printed, nothing sent.
+   ```sh
+   python release/github_release.py 0.2.0-alpha --assets dist --dry-run
+   ```
+5. Publish:
+   ```sh
+   python release/github_release.py 0.2.0-alpha --assets dist
+   ```
+   On success the release is public and Latest, and the launcher offers it. On failure it stays a draft that only you
+   can see: fix the cause and run step 5 again (the draft is reused), or delete the draft on GitHub. A version older
+   than the current Latest is refused, because Latest is where the launcher's feed comes from; `--allow-older` makes
+   it Latest anyway.
+
+A version that is public never changes. To fix a published release, package a new version.
+
+- The manifest: every file of the 7z is `managed`, except `package.preserve`, which are `shipped_default`;
+  `install_root` is `mods/<folder>`; `compatibility.game_builds` holds the exe's size and sha256;
+  `compatibility.loader_series` lists `catalog.loader_series`; without it (exact pins), `loader_versions` and
+  `compatibility.loader_builds`, which pins each `catalog.loader_files` entry (the official D2RLoader files, e.g.
+  `[{path = "<D2R folder>/D2RLoader.exe"}]`) by version, size and sha256; `required_settings`
+  and `saves` come from `[catalog]`. There is no loader installer pin: the launcher links to the D2RLoader download page.
+- `previous_default_sha256` (launcher #134): each `shipped_default` lists the sha256 values earlier releases shipped
+  for it, so the launcher's clean install can tell an older release's untouched default from a player edit. The
+  values come from the manifest the shared feed recommends now (checked against its pointer), which carries the earlier
+  history, plus any `--previous-manifest FILE|URL` (repeatable). Its own current hash is left out, and so is the key
+  when nothing remains.
+- The archive URL is `https://github.com/<repos.github>/releases/download/v<version>/<7z>`; the feed's `recommended`
+  points at the `release-manifest.json` asset next to it, with its exact size and sha256.
+- The packager checks everything the launcher would refuse before it writes anything: placeholder or zero hashes,
+  non-HTTPS URLs, unsafe or case-duplicate paths, counts, command keys, size limits (manifest 8 MiB, 64 MiB for schema 4; feed 1 MiB), the
+  7z's own size and sha256 against `archive`, its top folder against `install_root`, and its entry list against
+  `files` + `empty_dirs`. One problem and nothing is written. An `--incomplete` build gets no schema 3 files.
+- `--assets` (needs `gh`, signed in): creates `v<version>` as a **draft**, uploads the 7z, `release-manifest.json`,
+  `feed.json` (not with a [shared catalog feed](#shared-catalog-feed)) and `SHA256SUMS`, downloads them back and checks them again with the same checks and the launcher's
+  `validate-release <manifest> <feed> [<archive>...] [--reused <content_id>...]` (`RESURRECTED_VALIDATE_RELEASE`). Only then is the
+  release made public and Latest, which moves `releases/latest/download/feed.json`, the launcher's feed URL, to it.
+  Any failure leaves the draft (a rerun reuses it) and exits 1. A public release is never changed: a new release ID
+  needs a new version. The release is not marked pre-release, since GitHub's Latest skips pre-releases.
+
+#### Shared catalog feed
+
+Several products (several mods, each with its own repository and releases) can share **one** feed that lists them
+all. Each product release then carries only its own `release-manifest.json`; the feed lives on one release of its
+own, and every product's release replaces it there. In every product's `release.toml`:
+
+```toml
+[catalog]
+feed_url = "https://github.com/your-name/your-catalog/releases/download/catalog/feed.json"   # what launchers read
+feed_repo = "your-name/your-catalog"   # the repository whose release holds feed.json ...
+feed_tag = "catalog"                   # ... and that release's tag
+```
+
+Create that release once, by hand, as a **pre-release that is never Latest**, so it never takes the place of the
+repository's own Latest release (a launcher's self-update, for example, may read `releases/latest`). For the same
+reason `feed_repo` must not be the product's own `repos.github`: every product release is made Latest, and the config
+is refused.
+
+```sh
+gh release create catalog -R your-name/your-catalog --prerelease --latest=false --title "Catalog feed" --notes "The launcher's catalog feed."
+```
+
+What changes with `feed_url` set:
+
+- `package_release.py` reads the shared feed as it is now (`feed_url`, or `--feed-in FILE` for a saved copy; none yet
+  is fine) and writes `dist/feed.json` with this release merged in: this product's entry is replaced where it stood
+  (an `upcoming` entry becomes `available`), every other product keeps its entry, and `catalog.upcoming` adds the IDs
+  the feed does not list yet. `SHA256SUMS` lists only the product release's assets: the 7z and the manifest.
+- `github_release.py --assets dist` publishes the product release without `feed.json`, draft first as above. Once it
+  is public, the feed step runs:
+  1. It downloads the public `release-manifest.json` of the product release and requires it to be byte-equal to
+     `dist/release-manifest.json`, so the feed only ever points at bytes players can download.
+  2. It takes the feed lock: it uploads `feed.lock` to the feed release without `--clobber`, so a second publish at
+     the same time fails there.
+  3. It downloads the shared feed, merges this release into it and checks the result (every launcher rule and
+     `RESURRECTED_VALIDATE_RELEASE`).
+  4. It downloads the feed once more; if it changed in the meantime it stops without uploading.
+  5. It replaces `feed.json` (`gh release upload --clobber`), downloads it back, compares, and deletes `feed.lock`.
+
+  So the order is always: the manifest is public first, then the feed points at it.
+- It refuses when the feed release is missing, a draft or not a pre-release; when the product release is not public or
+  its manifest is not the one in `dist/`; when another publish holds the lock or changed the feed meanwhile; when the
+  feed already recommends this release ID with another manifest; and when it recommends a newer release of this
+  product (`--allow-older` to go back on purpose). The dry run (`--dry-run`) takes no lock and prints the merge and
+  the upload.
+- `python release/github_release.py <version> --feed dist` runs only the feed step, for example after it failed. Run
+  it with the same `dist/` that was published.
+
+A run that dies between steps 2 and 5 (power cut, killed process) leaves `feed.lock` behind, and every later publish
+stops with the command that removes it: `gh release delete-asset <feed_tag> feed.lock -R <feed_repo> -y`. Delete it
+only when no other publish is running, then run `--feed dist` again.
+
+#### Content-addressed packs (schema 4)
+
+For a large mod, one 7z per release means players download everything for every update. Pack mode splits the release
+into 7z **packs**, each holding a fixed group of files, and names each pack by its content. An update downloads only
+the packs whose files changed; an unchanged pack is not built or uploaded again but reused by URL from the earlier
+release that published it, even several releases back. Wire format: the launcher's `docs/specs/release-packs.md`
+(manifest `schema_version: 4`; the feed stays schema 3). It is opt-in: without `packs.fallback` the output is schema 3,
+byte for byte as before. **Do not publish a schema-4 release before a launcher that reads it has shipped and the
+owner has approved**: older launchers show "update the launcher" for that product. Pack mode needs
+`catalog.min_launcher_version` 0.2.0 or later (`LAUNCHER_PACKS`, the first launcher that installs packs; the contract
+fixtures in `tests/fixtures/launcher-packs/` use 0.1.0 and are not releases): with it missing or lower, packaging and
+publishing (`--assets` and `--feed`) refuse. A `validate-release` built from a launcher older than 0.2.0 refuses a 0.2.0
+minimum, so `--skip-launcher-validation` is needed only until launcher 0.2.0 is released.
+
+```toml
+[packs]
+fallback = "core"                  # turns pack mode on: the group of every file no rule matches
+budget = 1073741824                # uncompressed bytes per pack (default 1 GiB)
+max_archive_size = 1073741824      # a built 7z must stay below this (default 1 GiB, always below 2 GiB)
+complete_archive = false           # true: also the complete <folder>-<version>.7z, for manual installs
+
+[[packs.groups]]                   # ordered: a file joins the FIRST group with a matching pattern
+name = "layouts"
+paths = ["MyMod.mpq/data/global/tiles/"]          # "dir/" is a path prefix
+[[packs.groups]]
+name = "art-act1"
+paths = ["MyMod.mpq/data/hd/env/act1/*"]          # anything else is a glob; * also crosses /
+```
+
+- **Grouping.** Patterns match the file's path in the mod folder, case-sensitively. Each file lands in exactly one
+  pack. Keep group names stable: the name is informational, but a file that moves to another group changes both packs.
+  A group over `budget` is split in path order (UTF-8 bytes) into `name.1`, `name.2`, ...; only uncompressed sizes
+  decide, so a 7-Zip update never reshuffles packs. A file added early in a split group shifts the later parts, which
+  are then new packs: give big, often-changing areas their own groups. A built pack that still reaches
+  `max_archive_size` fails the run: lower `budget`.
+- **Identity.** `content_id` is the SHA-256 of `d2r-pack-content-v1\n` plus `path TAB size TAB sha256\n` per member,
+  sorted by path bytes: timestamps, archive bytes, group name and version do not count. The asset is
+  `pack-<content_id>.7z`.
+- **Reuse.** `package_release.py` reads the earlier manifests (the shared feed's recommended manifest, plus every
+  `--previous-manifest FILE|URL`; `stage.py` passes `--previous-manifest` on). Without a shared feed, pass the last
+  published manifest, `https://github.com/<repos.github>/releases/download/v<last>/release-manifest.json`: it carries
+  the URLs of every pack it reused, so skipped releases are covered. A pack whose `content_id` (and `install_root`) an
+  earlier manifest has is checked against that manifest's size and sha256 through the GitHub release API (one call
+  per referenced tag: the release is public and the asset is `uploaded` with that size and `digest` `sha256:<sha256>`);
+  if it matches, its `archive` object is copied verbatim. Only an asset without a digest (older uploads) or on another
+  host is downloaded and hashed, once, here. Set `GH_TOKEN` (or `GITHUB_TOKEN`; read-only is enough, the Package step's
+  `${{ github.token }}`) where packaging runs: without it the API allows 60 calls an hour and sees no private
+  repository (packaging warns). Only a definite answer (no such public release, asset missing, not uploaded, other size or digest)
+  rebuilds a pack; a rate limit, a server error or no network fails the run instead, on another host too (there only
+  HTTP 404 / 410 or other bytes mean absent). If not (deleted, changed, unreachable), the pack is built again from the staged
+  files and goes up under this release's tag (a warning says so). Never delete an old release whose packs a published
+  manifest references.
+- **Dry run.** `package_release.py ... --dry-run` (or `stage.py ... --dry-run`) prints, per pack, its name,
+  `content_id`, file count, unpacked bytes, 7z bytes (`-` when not built) and whether it is reused or new, plus the
+  upload total. It builds, downloads and writes nothing (without `--plugin`, `--game-extract` or links in the mod
+  folder it does not even stage a copy of the mod); reuse is by `content_id` alone there. A real run prints the
+  same table with the built sizes.
+- **Output.** `dist/` holds the new `pack-<content_id>.7z` files, `release-manifest.json` (compact JSON, so ~30k files
+  stay under 8 MiB; the limit is 64 MiB, and above 8 MiB the build prints one non-failing warning: launchers 0.1.9
+  and older show a generic refresh or offline error for every product until they self-update), `feed.json`, notes and `SHA256SUMS` (the new packs, the manifest and the per-release
+  feed). Pack-only by default: no complete 7z and no `downloader-manifest.json` (schema 2 needs the 7z); with
+  `complete_archive = true` both come back. Every check of schema 3 runs, plus the pack rules, and each new pack's
+  own 7z listing must be exactly its members under `<folder>/`.
+- **Publish.** `github_release.py <version> --assets dist [--dry-run]` as above. First it checks every reused pack
+  on its earlier release through the release API again (state, size and digest; no download): one missing or changed
+  and nothing is uploaded (package again, which rebuilds it). Then the new packs go up without `--clobber`. On a draft
+  rerun a pack already uploaded with the same size and digest is kept, and a broken one (half uploaded) is deleted from
+  that unpublished draft and uploaded again. After the upload the new packs are checked by the draft's size and digest
+  against `dist/` (one without a digest is downloaded back), the other assets are downloaded back and checked,
+  `validate-release` runs once for the release (the manifest, the feed, every new pack, then one `--reused` followed by every other pack's content_id), and only then is the release made public, which moves the feed. The dry run prints the new and reused packs and the upload bytes.
+- **Disk.** Packs are built straight from the staged folder through 7-Zip list files; nothing is copied per pack.
+  A pack run reads the folder it is given in place (with `release/stage.py`, its `.stage-mod/` copy), so peak use
+  is one unpacked copy plus the new packs and, with `packs.complete_archive`, the complete 7z; only `--nexus` adds the
+  `dist/stage/` copy back. Nothing outside `dist/` is written, so a project's build caches are untouched.
+
+### Loader series
+
+A release declares the D2RLoader **series** it supports (`catalog.loader_series = ["1.4"]`), not exact patches. The
+launcher accepts any `MAJOR.MINOR.PATCH[-prerelease]` loader of a listed series (1.4.0-beta, 1.4.0, 1.4.7) and refuses
+others (1.3.1-beta, 1.5.0) or invalid versions. Players install and update D2RLoader themselves from the official page,
+and a new loader patch needs no new release and no config change. The manifest carries no exact loader version,
+loader hash or download data. The contract and the shared fixtures (`tests/fixtures/launcher-loader-series/`) are the
+launcher's `docs/specs/release-manifest.md`, "Loader series".
+
+Four separate things, not to be mixed:
+
+- **Supported series** (`loader_series`): what the publisher promises, checked by the launcher before Play.
+- **Tested builds**: the loader builds the release was actually run on. Name them in the release notes
+  ("tested on 1.4.0-beta"); they are evidence, not a requirement.
+- **Build-time SDK pins**: the PluginSDK and ABI the plugins are compiled against (the plugin template's pin). They stay
+  exact.
+- **Runtime safety gates**: a plugin's own image and ABI checks at load (the `d2r-engine` skill). They still refuse an
+  incompatible loader or game image on any patch of the series.
+
+Rollout: launchers up to 0.2.0 refuse the unknown field and keep that product's last valid release. Set
+`min_launcher_version` to the first launcher release that reads `loader_series` before publishing one. Published
+releases keep their exact pins. `loader_series` cannot be combined with `loader_versions`, `loader_files` or
+`stage.loader_from_game`: the config check refuses that.
+
+The series is the launcher's: the downloader and its release-page and NOTES text still name the exact
+`[d2rloader] version`, which the downloader checks as before. Keep it at the tested build.
+
+## Companion plugins
+
+A mod can ship community plugins next to its own (a loot filter, a stash search). `release/companions.py` fetches them
+from a manifest that pins each one by SHA-256, so a release never contains a binary nobody checked, and installs them
+with the mod. `release/companions.example.json` shows the manifest (default place: `companions/manifest.json`).
+
+```sh
+py -3 release/companions.py fetch   --root path/to/mod          # download, check, unpack into generated/companions/
+py -3 release/companions.py install --root path/to/mod --game <D2R folder>   # modkit install + overlay
+```
+
+An entry names a GitHub release asset (`repo` + `tag` + `asset`), a file at a commit (`repo` + `commit` + `asset`), or a
+URL (`url` + `asset`), the `sha256` of that download, and `files`: which files to take and where they go in the mod
+folder. Options per entry, for what only some companions need:
+
+| Option | Meaning |
+|---|---|
+| `filter_tables` | Vanilla tables the plugin reads from `<mod>.mpq/data/global/excel/`. The union over all entries is copied from the game's files when the build did not ship them. |
+| `loader_settings` | `{"section": {"key": value}}` written into `d2rloader/config/d2rloader.toml` unless the key is set already, for example `{"d2rcore.items": {"item_stat_ranges": true}}`. |
+
+The project's own settings for a companion (a filter file, plugin configs) are listed in the manifest's top-level
+`config` (default `["companions/config/"]`; a folder entry copies its subfolders too, e.g. `config/filter/*.json`) and replace the zip's defaults; `install` also overwrites a player's edits to
+those files in `d2rloader/config/`. `d2rloader.toml` is refused there and as a companion's `files` target, in any casing, separators, trailing dots or spaces, or as an 8.3 alias (`D2RLOA~1.TOM`): use `loader_settings`, which merges. The
+top-level `project_files` (`{"companions/x/settings.txt": "{mod}.mpq/data/global/excel/x/settings.txt"}`) copies project
+files to other places in the mod folder (`{mod}` is its name) when `install` or the stager overlays the companions; a
+missing source file is an error. A top-level
+or per-entry `game` (`"3.3"`, major.minor only, never a build number) is compared with the Version in
+`<game>/.build.info` before `install` copies anything; a mismatch refuses, and an unreadable `.build.info` (Steam) only
+warns. `install` records the companion files it copies in `d2rloader/companions-installed.json` and deletes, on the next
+run, the recorded files the manifest no longer produces (a dropped companion), except a path a `mod.json` plugin now
+uses. The record knows only what an install copied: other files, and everything in a mod folder without a record, are
+left alone, except the top-level `retired` list. It names the files former companions put in the mod folder
+(`"d2rloader/plugins/old.dll"`, `"d2rloader/config/<plugin id>.toml"`); `install` moves each one present that the
+manifest no longer gives to a backup outside the game (`--backup-dir`, else `MODKIT_BACKUPS`, else
+`~/.d2r-modkit/stray-plugins`). Neither step ever acts on a path through a junction or symlink; with `retired`, a mod
+folder or backup folder that is itself a link is refused before anything moves. The launcher prunes removed
+companions using the previous release's file list. During an update, the
+[downloader](./downloader.md#install-update-and-repair) deletes local files, including former companions, whose paths
+are absent from the incoming manifest's `files` and `preserve` lists. D2RLoader logs and crashes and the downloader's
+marker and download folder are excluded from this pruning. Bump one companion per change, after a coexistence check
+in a test slot. `fetch` never commits anything:
+`generated/` stays out of the repository. The [release stager](#changelog-fragments-and-the-stager) installs the same
+companions into the staged folder.
+
 ## Release notes
 
 `release.sh` and `github_release.py` read the **`### <version>` section** of `CHANGELOG.md` (`repos.changelog`). The
 heading may carry a date after the version (`### 1.0.1 (2026-01-12)`). `### 1.0.1-rc1` is not the section of `1.0.1`.
-The section ends at the next `###` or `##` heading, so use bold labels or `####` inside it:
+The section ends at the next `###` or `##` heading, so use `####` category headings (or bold labels) inside it:
 
 ```markdown
 ## Releases
@@ -238,15 +535,61 @@ The section ends at the next `###` or `##` heading, so use bold labels or `####`
 
 **Restart the game after updating.**
 
-**Fixes**
+#### Fixes
+
 - Fixed a crash when entering the Den of Evil (#17).
 
-**Changed**
+#### Changed
+
 - The downloader now warns when another mod is the loader's default.
 ```
 
 Write for the person playing: one line per change, start with a verb, give the bug number, put what the player must do
 first in bold. No file names, no internal names.
+
+### Changelog fragments and the stager
+
+Pull requests do not edit `CHANGELOG.md`: each adds a small file to `changelog.d/` (format and rules in
+`templates/changelog.d/README.md`), so two PRs never conflict on the changelog. The changelog keeps a `### Unreleased`
+section; in the release commit rename it to `### <version> (<date>)`. `release/stage.py` then does the project half of
+a release in one fail-fast run:
+
+```sh
+py -3 release/stage.py --root path/to/mod --game <D2R folder> [--version 1.2.3] [--out dist]
+```
+
+It folds the fragments in memory and checks the version's section exists, checks the game image (D2RLoader.exe's PE
+timestamp against `game.image_timestamp`, when set) and the item type ids of `out/data`, lays out the installed mod
+folder (`out/data`, modinfo, loader metadata, `stage.plugins` from `stage.plugin_build_dir`, and with
+`stage.companions` the [companion plugins](#companion-plugins) and the vanilla tables they read, plus the project's
+`LICENSE`, `LICENSE.md`, `LICENSE.txt`, `NOTICE`, `NOTICE.md`, `NOTICE.txt` and `COPYING` that exist, at the mod
+folder's root), runs
+`package_release.py`, and writes the changelog section as the release notes. The fragments are deleted only after all of
+that succeeded. The `[stage]` and `repos.fragments` keys are in `release/release.example.toml`.
+`--notes FILE` (or `stage.notes = "docs/release-notes/{version}.md"` in release.toml, `{version}` filled in, `--notes` relative to the current folder, `stage.notes` relative to
+the project) ships a condensed player notes file instead of the changelog section: it is passed to `package_release.py
+--notes` (so it is the catalog manifest's `release_notes`) and is the release notes file. The changelog section must
+still exist. Without either, nothing changes.
+Two optional extras for a mod that ships a plugin built elsewhere or pins the official loader. `--extra-plugin
+PATH[@SOURCE]` (repeatable) ships one more prebuilt DLL next to `stage.plugins` and adds the line
+`<dll name>: <SOURCE>, sha256 <hash>` to the release notes, so the release stays traceable to that exact file.
+`stage.loader_from_game = true` pins `<--game>/D2RLoader.exe` in `catalog.loader_files` at the `[d2rloader]` version
+(through a copy of release.toml in the staging folder; release.toml must then not set `catalog.loader_files`).
+
+The stager refuses a `mod.json` `name` that is not a single plain folder name or differs from `mod.folder`, and it
+runs `package_release.py` in the project folder, so `--root` works from any folder. It leaves only the release assets
+in the output folder (the staged mod folder is removed). `repos.fragments` must be a folder below the project, not the
+changelog's own folder. Fragments fold into the `### <version> (<date>)` section when it exists, else into
+`### Unreleased`.
+
+To fold the fragments into the changelog yourself (for example before the release commit, or because a workflow
+refuses to run while `changelog.d/` has fragments), run:
+
+```sh
+py -3 release/changelog.py fold --root path/to/mod --version 1.2.3
+```
+
+It adds each fragment to the version's section (else `### Unreleased`) and deletes the fragments; commit the result.
 
 ## Release manifest
 
@@ -283,7 +626,7 @@ the server adds `archive.path` and replaces `archive` with the 7z it builds.
 | `schemaVersion` | `2`. The tools refuse another number. |
 | `name`, `version`, `released` | Shown to players; `released` is the packaging date (`SOURCE_DATE_EPOCH` is honoured). |
 | `complete` | `false` for an `--incomplete` CI package. Such a package never reaches `stable`. |
-| `d2r` | `build`, `version` the plugin needs; optional `imageTimestamp`. |
+| `d2r` | `build`, `version` the plugin needs; optional `imageTimestamp`. With several `--game-exe`, also `versions`: every accepted major.minor (`["3.3", "3.4"]`); the downloader accepts a game on any of them, `version` stays for older downloaders. |
 | `d2rloader` | The pinned loader: `version`, `url`, informational `size` and `sha256`, `signerThumbprint`. The downloader compares the version and links to the site. It never downloads the loader. |
 | `launch` | What the player's loader config needs so the mod starts by itself (`default_mod`, `launch_arguments`). |
 | `modFolder`, `saveFolder` | Folder under `<D2R>/mods/`, and the `savepath` for characters. All `files` paths are relative to `mods/<modFolder>/`. |
@@ -490,7 +833,7 @@ A command-line option beats an environment variable, which beats the file, which
 | Section | Keys |
 |---|---|
 | `[mod]` | `name` (shown to players), `folder` (one plain word: the folder under `mods/` and the 7z's top folder), `save_folder` (`savepath`), `website`. |
-| `[game]` | `version`, `build`, optional `image_timestamp`. |
+| `[game]` | `version`, `build`, optional `image_timestamp` (PE TimeDateStamp of D2RLoader.exe, the image plugins check; the stager reads it from `--game`). |
 | `[d2rloader]` | `version`, `url`, `size`, `sha256`, `signerThumbprint`. Informational: the downloader never downloads the loader. |
 | `[launch]` | `default_mod`, `launch_arguments`: written into the manifest's `launch`. |
 | `[package]` | `dist`, `plugin_dir`, `plugin_forbidden_strings`, `preserve`, `forbidden` (regular expressions on the path in the mod folder), `data_dir`, `keep_identical`. |
@@ -532,6 +875,15 @@ These were paid for in real releases.
 - **Ask first.** Publishing, a new target and a new channel are outward-facing. Ask the owner.
 - **Keep secrets out.** Keys and tokens live in files in your home folder. `python tools/check_public.py` must print
   nothing before you push.
+
+## Recover a failed publication
+
+Stop at the first failure and inspect the captured log. Repair and rerun the whole release script without
+skipping ahead or changing branches. A failed upload or launcher validation may leave a private draft.
+If a page escaped before the version went live, unpublish it and inform the owner. If the wrong commit
+was tagged, get owner approval before retagging from the captured SHA. Never force-push a public repo
+without explicit approval. Fix an already published release with a new version. For a public mirror,
+use [the scrub-and-mirror procedure](../tools/publish_mirror.md) after scanning; carry direct owner edits back first.
 
 ## Troubleshooting
 

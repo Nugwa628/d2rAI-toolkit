@@ -1,4 +1,4 @@
-"""Tests of hdkit.fx.cbvm tables, hdkit.fx.vm (the CBVM interpreter) and hdkit.fx.sim (the runtime).
+"""Tests of assetkit.fx.cbvm tables, assetkit.fx.vm (the CBVM interpreter) and assetkit.fx.sim (the runtime).
 
 No game files needed: scripts are assembled here and a small effect (an emitter that kicks an event into a sparks
 layer) is built byte by byte. With the extracted D2R data present (HDFX_D2R_ROOT or the default path below), Mephisto's
@@ -11,16 +11,16 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import cbvm as cb  # noqa: E402
-from hdkit.fx import routing as rt  # noqa: E402
-from hdkit.fx import sim as S  # noqa: E402
-from hdkit.fx import vm  # noqa: E402
+from assetkit.fx import cbvm as cb  # noqa: E402
+from assetkit.fx import routing as rt  # noqa: E402
+from assetkit.fx import sim as S  # noqa: E402
+from assetkit.fx import vm  # noqa: E402
 
 D2R = Path((os.environ.get("HDFX_D2R_ROOT") or "/nonexistent"))
 MEPHISTO = D2R / "hd/vfx/particles/character/enemy/mephisto/vfx_mephisto_ambient.particles"
@@ -77,7 +77,7 @@ class Tables(unittest.TestCase):
         self.assertIn("cmple", cb.script_text(script([I(0x70, [s(0, "bool"), s(1), s(2)], [13])])))
 
     def test_hd_cbvm_is_the_same_module(self):
-        from hdkit.fx import cbvm as hd_cbvm
+        from assetkit.fx import cbvm as hd_cbvm
         self.assertIs(hd_cbvm.Ins, cb.Ins)
         self.assertIs(hd_cbvm.scripts, cb.scripts)
 
@@ -501,8 +501,8 @@ class EngineCalls(unittest.TestCase):
 class LangBehaviour(unittest.TestCase):
     def test_roundtrip_behaves_the_same(self):
         try:
-            from hdkit.fx import vmcheck
-            from hdkit.fx import lang  # noqa: F401
+            from assetkit.fx import vmcheck
+            from assetkit.fx import lang  # noqa: F401
         except ImportError:
             self.skipTest("fx/lang not present")
         for sc in (*emitter_scripts(), *spark_scripts(1)):
@@ -676,7 +676,7 @@ class NoiseKernels(unittest.TestCase):
     """noise_float3 (0xc623e0), noise_float (0xc616a0), fast.noise_float (0xb3d5b0): the engine's own noise, bit-exact.
     Pinned values come from running the kernels' machine code in an x86 emulator; the hand traces below follow the
     disassembly (docs/hdfx-vm-re.md)."""
-    from hdkit.fx import noise as N
+    from assetkit.fx import noise as N
 
     P3 = np.float32([[0.3, 0.7, 0.1], [12.34, -5.6, 7.89], [100.5, 0.25, -33.3], [-1.5, 2.25, 0.5], [0.5, 0.5, 0.5],
                      [-0.01, 0.02, 0.03]])
@@ -816,8 +816,8 @@ class NoiseKernels(unittest.TestCase):
         img = Path((os.environ.get("HDFX_D2R_IMAGE") or "/nonexistent"))
         if not img.exists():
             self.skipTest("decrypted D2R image not present")
-        from hdkit.fx import noise_dump as dump
-        from hdkit.fx import noise_data as ND
+        from assetkit.fx import noise_dump as dump
+        from assetkit.fx import noise_data as ND
         data = img.read_bytes()
         for name, (rva, n, _note) in dump.TABLES.items():
             self.assertEqual(getattr(ND, name), data[rva:rva + n], name)

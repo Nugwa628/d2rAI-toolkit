@@ -1,0 +1,10 @@
+{"object": "body",
+ "views": [
+  {"name": "front", "file": "concept/front.png", "dir": "front"},
+  {"name": "side", "file": "concept/side.png", "dir": "right"},
+  {"name": "back", "file": "concept/back.png", "dir": "back"},
+  {"name": "threequarter", "file": "concept/threequarter.png", "dir": "front", "yaw": 45}
+ ],
+ "min_overlap": 0.85, "overlap_tol": 0.01,
+ "classes": {"glow": {"hsv": {"h": [[40, 85]], "s": [80, 255], "v": [120, 255]}, "rough": 0.3, "metal": 0}},
+ "rough": 0.6}

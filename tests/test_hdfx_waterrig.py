@@ -6,14 +6,14 @@ from pathlib import Path
 from unittest.mock import patch
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 from PIL import Image
 
-from hdkit.fx import lighting
-from hdkit.view import fxcli
+from assetkit.fx import lighting
+from assetkit.view import fxcli
 from test_hdfx_lighting import FakeFS, vis_doc
 
 
@@ -36,5 +36,3 @@ class SceneEvent(unittest.TestCase):
         self.assertEqual(event.sources["event"], "DenOfEvil")
         self.assertEqual(event.dirs(lighting.TERRAIN_MASK)[0]["color"], [4, 0, 0])
         np.testing.assert_array_equal(event.sh, scene.sh)
-
-

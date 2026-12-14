@@ -35,6 +35,13 @@ legal keys and stay as they are.
    - That gives roughly 37,000 free IDs (28106..65535 minus used 16-bit values). Table string references use a
      two-byte pool (65,535) shared by all strings.
    - Use the same ID for a key in both `strings/` and `strings-legacy/`.
+   - **Budget, counted in build 93847** (the `strings/` and `strings-legacy/` records): 21,904 records carry 12,138
+     distinct ids. The ids have 12,138 distinct low-16-bit values and **no two distinct ids share them**, so D2R
+     itself never relies on the collision. Only one id is 65,536 or more (251780). Free values from 28106 to 65535:
+     37,429 (55172 is taken by the low bits of 251780). So appending numeric ids is safe **while they stay below
+     65,536 and skip used low-16 values**; an id of 65,536 or more is the one that collides. (Older advice
+     to avoid appending numeric ids at all was too broad: the hazard is the high ids.)
+   - A key may keep a numeric name (`"115"`); that is the key, not the id, and has no limit.
 3. **printf placeholders are a contract.** D2R formats some strings itself with `sprintf`-style calls, e.g.
    `sysmsg7-9` (the "was slain by" fragments joined to unit names), tooltip lines ("Durability: %d of %d",
    "Required Strength: %d"). When overriding a D2R key keep **the same placeholder list in the same order**
@@ -47,13 +54,24 @@ legal keys and stay as they are.
    support. Filling all 13 languages with your text stops non-English clients showing vanilla text that
    contradicts the mod.
 6. Duplicate keys: D2R itself ships 121 duplicate IDs; don't add more.
+7. **Multi-line skill text is stored in reverse line order.** Compared with the stock 1.13c string tables (found
+   in the stock archives: `string.tbl` in d2data.mpq, `expansionstring.tbl` in d2exp.mpq, `patchstring.tbl` in
+   Patch_D2.mpq), 195 multi-line strings in D2R's
+   `skills.json` that stock also has: **162 are exactly stock's lines in reverse order**, none has the same order, and
+   31 of the other 33 are an edited text with the first and last lines swapped. Other files with multi-line text
+   (`item-gems`) keep stock order (6 of 7 identical). So when a classic skill description (lines separated by `\n`)
+   is put into `skills.json`, reverse its lines or the description reads upside down. Check one description in game
+   after the first import.
 
 ## D2RLoader namespaces (alternative, not used by the port)
 
 From the PluginSDK's `LOCALIZATION.md`:
 
 - Opt in with a top-level `"namespace": "<name>"` in `<mod>/d2rloader/metadata.json` (next to `schemaVersion`).
-  Without it, mod strings use native loading (rules above).
+  Without it, mod strings use native loading (rules above). `modkit install` (and the release stager) writes it when
+  `mod.json` has `"namespace": "<name>"`; without that key it writes none. Both rewrite `metadata.json` every time, so a
+  `namespace` added to it by hand is overwritten on the next install: keep it in `mod.json`. The name is 1-256 ASCII
+  letters, digits, `-`, `_` or `.`; `d2r` and `d2rloader` are reserved (the toolkit refuses other values).
 - Namespaced string files: any filename under `data/local/lng/strings/`, records `{ "Key": ..., "enUS": ... }`
   without `id` (ignored). No fallback to English for missing languages.
 - Table cells: unqualified keys always mean `d2r:<key>`; your own strings must be written `namespace:Key` in table
@@ -67,27 +85,11 @@ From the PluginSDK's `LOCALIZATION.md`:
 Namespaces avoid ID management and the complete-file rule; native loading keeps plain keys in tables (simplest
 when converting existing data).
 
-### Namespaces in practice (observed with D2RLoader 1.3.1, D2R 3.3 build 93847)
 
-- **A namespaced string has no stable numeric ID.** Only keys that a table cell references get a two-byte number,
-  handed out when the tables load from the lowest numbers D2R's strings leave free, in load order. The same data
-  gives the same numbers each launch, but any change to which keys the tables reference moves them. Never store or
-  hard-code such a number; a plugin asks for text by full key (`namespace:Key`) through the PluginSDK localization
-  service at the moment of use (it follows language changes). The service's by-ID lookup answers only D2R's own
-  IDs; D2R's own numeric lookup (`0x3e2b730`, build 93847) does resolve the temporary numbers.
-- Keys that no table references take no number at all, so the 65,535 pool is rarely the constraint (D2R uses about
-  12,100 distinct IDs). A missing key in a table cell, or a full pool, **stops startup** with a loader error naming
-  the key; it never wraps.
-- Accepted in every localization column tried: item `namestr`, monstats `NameStr` / `DescStr`, skilldesc
-  `str name/short/long/alt`, itemstatcost `descstrpos/descstrneg/descstr2/dgrpstrpos`, levels `LevelName` /
-  `LevelWarp` / `LevelEntry`, uniqueitems / setitems `index`, sets / runes / superuniques / lowqualityitems names,
-  magic and rare affix names, misc `spelldescstr`.
-- **No English fallback**: a record without the game's language shows a "missing string" placeholder. Fill all 13.
-- With the namespace on, complete copies of D2R's files still override D2R's keys, but records in them whose key D2R
-  doesn't have are filed under the mod's namespace and their `id` is ignored (their old numeric IDs stop working).
-- Fixed-size name fields (dataguide `dataLength`, e.g. 31 for uniqueitems / setitems `index`, 39 for levels
-  `LevelWarp`) must hold the whole `namespace:Key`. A longer key gave no loader error in one test, so it is either
-  stored elsewhere or cut silently: unsettled, keep keys short (an alias key is the safe route).
-- Namespaced files in `strings/` also resolve in legacy graphics mode.
-- UI functions that take text (for example the NPC menu line adder) can be fed the looked-up text directly; ones
-  that take a string ID need a native ID.
+### Namespaced string IDs
+
+On D2RLoader 1.3.1 and build 93847, upstream observed that keys referenced by table cells took temporary
+16-bit IDs in load order. Key usage changes can move the IDs. Use full keys via the SDK's localization
+service for plugin lookups and persistence. Upstream observed a missing table key stopping startup,
+and a missing translation showing a placeholder. Fixed-width table keys need room for the namespace
+prefix. Long-key handling remains unverified. See the [upstream audit](upstream-engine-research.md).

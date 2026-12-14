@@ -1,4 +1,4 @@
-"""hdkit.fx.calib.loadtest (the save -> in-game load test, general part): logical
+"""assetkit.fx.calib.loadtest (the save -> in-game load test, general part): logical
 paths, laying files into a mod's data folder, effect ages of a bench, tint statistics, the pair picture, and the stdio MCP
 edit chain on a synthetic effect. No game files, no slot, no GPU.
 Run: python -m unittest discover -s tests -p "test_hdfx_loadtest.py" """
@@ -11,19 +11,19 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 from PIL import Image
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hdkit.fx.calib import loadtest as lt  # noqa: E402
+from assetkit.fx.calib import loadtest as lt  # noqa: E402
 
 try:
-    import mcp  # noqa: F401
+    import mcp.server  # noqa: F401  (the repo's own mcp/ folder also imports as "mcp")
     HAVE_MCP = True
 except ImportError:
     HAVE_MCP = False
@@ -82,7 +82,12 @@ class Files(Tmp):
         data.mkdir(parents=True)
         outside = self.d / "outside"
         outside.mkdir()
-        (data / "link").symlink_to(outside)
+        try:
+            (data / "link").symlink_to(outside, target_is_directory=True)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) != 1314:
+                raise
+            self.skipTest("Windows symbolic links need Developer Mode or the symlink privilege")
         src = self.d / "e.particles"
         src.write_bytes(b"x")
         with self.assertRaises(RuntimeError):

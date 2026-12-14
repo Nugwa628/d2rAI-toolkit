@@ -1,0 +1,100 @@
+{
+ "_doc": "Clip templates of clips.py / blender/clips_bl.py. A pose maps a target to a spec. Targets: cog (the axial root: loc in u = a tenth of the body height, y negative = forward, and rot); spine, neck, tail (chains: rot entries [axis, tip total degrees, weight kind even|tip|root], spread down the chain); jaw (rot); arm.*, leg.*, wing.* (every limb of that role, written for the left side and mirrored onto the right), arm.strike (one arm, written for the right side, mirrored if it is a left one), arm.other (the other arms, written for the left); a limb spec is {upper|lower|end: [[axis, degrees]]}. Rotations are about rest axes in rig space (x = its left, y = back, z = up; +x pitches a raised bone forward and a hanging bone back). A target the rig has no bone for is skipped, so a missing limb still animates. A key's t is a number, {\"of\": k} (k x the event fraction c) or {\"after\": k} (c + k x (1 - c)); \"ground\" lowers the root until the mesh's lowest point touches z = 0. \"knobs\" says which style number (weight, speed, aggression, lightness = 1 / weight) scales the rotations and the translations of a clip. A clip's \"variants\" are per posture (upright, horizontal, floating; upright is the default).",
+ "match": {
+  "neutral": ["neutral", "idle", "sequence", "nu"],
+  "walk": ["walk*", "run*", "wl", "rn"],
+  "attack": ["attack*", "a1", "a2"],
+  "cast": ["skill*", "cast*", "spell*", "special*", "s1", "s2", "s3", "s4", "sc"],
+  "gethit": ["gethit", "knockback", "blocked", "gh", "kb", "bl"],
+  "death": ["death", "dt"],
+  "dead": ["dead", "dd"]
+ },
+ "events": {"attack": {"kinds": [1, 4], "default": 0.5}, "cast": {"kinds": [2, 4, 1], "default": 0.7}},
+ "idle": {"breath": 2.5, "neck": 2.0, "jaw": [3, 2], "cog": 0.03, "arm": [2, 6, 3], "leg": [3, 5, 2], "tail": 30, "wing": 4},
+ "gaits": {
+  "biped": {"upper": 28, "lower": 50, "end": 16, "arm": 16, "bob": 0.07, "lean": 6, "twist": 5, "tail": 35, "flap": 6},
+  "quadruped": {"upper": 24, "lower": 42, "end": 12, "arm": 24, "bob": 0.04, "lean": 3, "twist": 3, "tail": 30, "flap": 6},
+  "many": {"upper": 16, "lower": 28, "end": 8, "arm": 16, "bob": 0.025, "lean": 2, "twist": 2, "tail": 25, "flap": 6},
+  "floating": {"upper": 0, "lower": 0, "end": 0, "arm": 10, "bob": 0.12, "lean": 5, "twist": 4, "tail": 40, "flap": 22}
+ },
+ "clips": {
+  "neutral": {"loop": true, "gen": "idle", "knobs": {"loc": "weight"}},
+  "walk": {"loop": true, "gen": "gait", "knobs": {"rot": "speed", "loc": "weight"}},
+  "attack": {
+   "event": "attack", "knobs": {"rot": "aggression", "loc": "weight"},
+   "stance": {"leg.*": {"upper": [["x", -2]], "lower": [["x", 14]], "end": [["x", -3]]}},
+   "keys": [
+    {"t": 0, "pose": "neutral"},
+    {"t": {"of": 0.6}, "pose": {"cog": {"loc": [0, 0, -0.12]}, "spine": {"rot": [["x", -6], ["z", -28]]}, "neck": {"rot": [["z", 12, "tip"], ["x", -8, "tip"]]}, "jaw": {"rot": [["x", 18]]}, "arm.strike": {"upper": [["y", 65], ["x", 30]], "lower": [["x", -45]]}, "arm.other": {"upper": [["x", -25]], "lower": [["x", -30]]}, "tail": {"rot": [["z", 50, "tip"], ["x", 25, "root"]]}}, "with": "stance"},
+    {"t": {"of": 0.85}, "pose": {"cog": {"loc": [0, 0, -0.12]}, "spine": {"rot": [["x", -6], ["z", -28]]}, "neck": {"rot": [["z", 12, "tip"], ["x", -8, "tip"]]}, "jaw": {"rot": [["x", 18]]}, "arm.strike": {"upper": [["y", 65], ["x", 38]], "lower": [["x", -45]]}, "arm.other": {"upper": [["x", -25]], "lower": [["x", -30]]}, "tail": {"rot": [["z", 50, "tip"], ["x", 25, "root"]]}}, "with": "stance"},
+    {"t": {"of": 1}, "pose": {"cog": {"loc": [0, -0.25, -0.2]}, "spine": {"rot": [["x", 14], ["z", 32]]}, "neck": {"rot": [["z", -10, "tip"], ["x", 4, "tip"]]}, "jaw": {"rot": [["x", 26]]}, "arm.strike": {"upper": [["x", -80], ["y", 25]], "lower": [["x", -8]]}, "arm.other": {"upper": [["x", 15]], "lower": [["x", -20]]}, "tail": {"rot": [["z", -60, "tip"], ["x", 12, "root"]]}}, "with": "stance"},
+    {"t": {"after": 0.28}, "pose": {"cog": {"loc": [0, -0.2, -0.18]}, "spine": {"rot": [["x", 12], ["z", 40]]}, "jaw": {"rot": [["x", 14]]}, "arm.strike": {"upper": [["x", -45], ["y", -15]], "lower": [["x", -18]]}, "arm.other": {"upper": [["x", 18]], "lower": [["x", -18]]}, "tail": {"rot": [["z", -70, "tip"], ["x", 6, "root"]]}}, "with": "stance"},
+    {"t": 1, "pose": "neutral"}
+   ]
+  },
+  "cast": {
+   "event": "cast", "knobs": {"rot": "aggression", "loc": "weight"},
+   "keys": [
+    {"t": 0, "pose": "neutral"},
+    {"t": {"of": 0.57}, "pose": {"cog": {"loc": [0, 0.1, 0.05]}, "spine": {"rot": [["x", -16]]}, "neck": {"rot": [["x", -22, "tip"]]}, "jaw": {"rot": [["x", 30]]}, "arm.*": {"upper": [["y", -75], ["x", 10]], "lower": [["y", -35]]}, "leg.*": {"upper": [["x", -5]], "lower": [["x", 8]]}, "tail": {"rot": [["x", 45, "root"]]}}},
+    {"t": {"of": 0.79}, "pose": {"cog": {"loc": [0, 0.1, 0.05]}, "spine": {"rot": [["x", -16]]}, "neck": {"rot": [["x", -28, "tip"]]}, "jaw": {"rot": [["x", 30]]}, "arm.*": {"upper": [["y", -75], ["x", 10]], "lower": [["y", -35]]}, "leg.*": {"upper": [["x", -5]], "lower": [["x", 8]]}, "tail": {"rot": [["x", 45, "root"]]}}},
+    {"t": {"of": 1}, "pose": {"cog": {"loc": [0, -0.3, -0.15]}, "spine": {"rot": [["x", 22]]}, "neck": {"rot": [["x", 8, "tip"]]}, "jaw": {"rot": [["x", 32]]}, "arm.*": {"upper": [["x", -72], ["y", 22]], "lower": [["x", -10]]}, "leg.*": {"upper": [["x", -14]], "lower": [["x", 18]], "end": [["x", -4]]}, "tail": {"rot": [["x", -18, "root"]]}}},
+    {"t": {"after": 0.4}, "pose": {"cog": {"loc": [0, -0.3, -0.15]}, "spine": {"rot": [["x", 22]]}, "neck": {"rot": [["x", 8, "tip"]]}, "jaw": {"rot": [["x", 32]]}, "arm.*": {"upper": [["x", -72], ["y", 22]], "lower": [["x", -10]]}, "leg.*": {"upper": [["x", -14]], "lower": [["x", 18]], "end": [["x", -4]]}, "tail": {"rot": [["x", -18, "root"]]}}},
+    {"t": 1, "pose": "neutral"}
+   ]
+  },
+  "gethit": {
+   "knobs": {"rot": "lightness", "loc": "weight"},
+   "keys": [
+    {"t": 0, "pose": "neutral"},
+    {"t": 0.3, "pose": {"cog": {"loc": [0, 0.18, -0.05]}, "spine": {"rot": [["x", -22]]}, "neck": {"rot": [["x", -16, "tip"], ["z", 8, "tip"]]}, "jaw": {"rot": [["x", 18]]}, "arm.*": {"upper": [["y", -22], ["x", -10]], "lower": [["x", -25]]}, "leg.*": {"upper": [["x", -6]], "lower": [["x", 10]]}, "tail": {"rot": [["z", 20, "tip"], ["x", 30, "root"]]}}},
+    {"t": 1, "pose": "neutral"}
+   ]
+  },
+  "death": {
+   "knobs": {"loc": "weight"},
+   "variants": {
+    "upright": {"keys": [
+     {"t": 0, "pose": "neutral"},
+     {"t": 0.12, "pose": "gethit"},
+     {"t": 0.35, "pose": {"cog": {"loc": [0, -0.2, -1.3]}, "spine": {"rot": [["x", 22]]}, "neck": {"rot": [["x", 12, "tip"]]}, "jaw": {"rot": [["x", 22]]}, "leg.*": {"upper": [["x", -55]], "lower": [["x", 95]], "end": [["x", -30]]}, "arm.*": {"upper": [["x", -30], ["y", -10]], "lower": [["x", -30]]}, "tail": {"rot": [["z", 30, "tip"]]}}},
+     {"t": 0.55, "pose": {"cog": {"rot": [["x", 45]], "loc": [0, -1.2, -2.2]}, "spine": {"rot": [["x", 12]]}, "neck": {"rot": [["x", -10, "tip"]]}, "jaw": {"rot": [["x", 26]]}, "leg.*": {"upper": [["x", -30]], "lower": [["x", 60]], "end": [["x", -10]]}, "arm.*": {"upper": [["x", -70], ["y", -25]], "lower": [["x", -20]]}, "tail": {"rot": [["z", -30, "tip"], ["x", -40, "root"]]}}},
+     {"t": 0.72, "ground": true, "pose": "down_0"},
+     {"t": 0.8, "ground": true, "pose": "down_6"},
+     {"t": 0.9, "ground": true, "pose": "down_0"},
+     {"t": 1, "ground": true, "pose": "down_0"}
+    ], "down": {"cog": {"rot": [["x", 84]], "loc": [0, -3.0, 0]}, "spine": {"rot": [["x", 2]]}, "neck": {"rot": [["x", -18, "tip"], ["z", 22, "tip"]]}, "jaw": {"rot": [["x", 14]]}, "leg.*": {"upper": [["x", 4]], "lower": [["x", 10]], "end": [["x", 25]]}, "arm.*": {"upper": [["x", -95], ["y", -45]], "lower": [["x", -15]]}, "tail": {"rot": [["z", 50, "tip"], ["x", -75, "root"]]}}, "bounce": ["cog", "x", 6]},
+    "horizontal": {"keys": [
+     {"t": 0, "pose": "neutral"},
+     {"t": 0.12, "pose": "gethit"},
+     {"t": 0.4, "pose": {"cog": {"rot": [["y", 25]], "loc": [0, 0, -0.9]}, "spine": {"rot": [["x", 10]]}, "neck": {"rot": [["x", 10, "tip"]]}, "jaw": {"rot": [["x", 22]]}, "leg.*": {"upper": [["x", -25]], "lower": [["x", 45]]}, "arm.*": {"upper": [["x", -25]], "lower": [["x", 30]]}, "tail": {"rot": [["z", 30, "tip"]]}}},
+     {"t": 0.72, "ground": true, "pose": "down_0"},
+     {"t": 0.82, "ground": true, "pose": "down_5"},
+     {"t": 0.9, "ground": true, "pose": "down_0"},
+     {"t": 1, "ground": true, "pose": "down_0"}
+    ], "down": {"cog": {"rot": [["y", 82]], "loc": [0, -0.4, -0.2]}, "neck": {"rot": [["x", -12, "tip"], ["z", 20, "tip"]]}, "jaw": {"rot": [["x", 14]]}, "leg.*": {"upper": [["x", -40]], "lower": [["x", 20]]}, "arm.*": {"upper": [["x", -45], ["y", -30]], "lower": [["x", 25]]}, "tail": {"rot": [["z", 40, "tip"]]}}, "bounce": ["cog", "y", 5]},
+    "floating": {"keys": [
+     {"t": 0, "pose": "neutral"},
+     {"t": 0.12, "pose": "gethit"},
+     {"t": 0.5, "pose": {"cog": {"rot": [["x", 30]], "loc": [0, -0.5, -2.0]}, "neck": {"rot": [["x", -15, "tip"]]}, "jaw": {"rot": [["x", 26]]}, "wing.*": {"upper": [["y", -35]], "lower": [["y", -25]]}, "arm.*": {"upper": [["x", -50]]}, "tail": {"rot": [["z", -30, "tip"]]}}},
+     {"t": 0.72, "ground": true, "pose": "down_0"},
+     {"t": 0.82, "ground": true, "pose": "down_5"},
+     {"t": 0.9, "ground": true, "pose": "down_0"},
+     {"t": 1, "ground": true, "pose": "down_0"}
+    ], "down": {"cog": {"rot": [["x", 70]], "loc": [0, -0.6, 0]}, "neck": {"rot": [["x", -18, "tip"], ["z", 22, "tip"]]}, "jaw": {"rot": [["x", 14]]}, "wing.*": {"upper": [["y", -60]], "lower": [["y", -40]]}, "arm.*": {"upper": [["x", -80], ["y", -40]]}, "tail": {"rot": [["z", 40, "tip"]]}}, "bounce": ["cog", "x", 6]}
+   }
+  },
+  "dead": {"from": "death"}
+ },
+ "secondary": {
+  "_doc": "Per chain role: a spring (stiffness and damping per 1/60 s step, gravity in units/s^2) pulls each bone's tail toward where its parent carries it, the swing soft-clamped at `limit` degrees at the tip, plus travelling waves about body axes (x left, y back, z up; y and z mirrored for a right-side chain): amp degrees at the tip (both split down the chain), period seconds (whole cycles per loop), step degrees of lag per bone down the chain, phase in cycles. clips_bl.py key_secondary.",
+  "roles": {
+   "wing": {"stiffness": 0.10, "damping": 0.10, "gravity": 0.0, "limit": 40,
+            "waves": [{"axis": "y", "amp": 10, "period": 2.8, "step": 18}, {"axis": "z", "amp": 6, "period": 3.7, "step": 12, "phase": 0.3}]},
+   "tail": {"stiffness": 0.14, "damping": 0.12, "gravity": 0.0, "limit": 60, "drape": {"death": [0.0, 1.0], "dead": 1.0},
+            "waves": [{"axis": "z", "amp": 30, "period": 2.3, "step": 40}, {"axis": "x", "amp": 12, "period": 3.3, "step": 30, "phase": 0.2}]},
+   "cloth": {"stiffness": 0.18, "damping": 0.16, "gravity": 0.0, "limit": 35,
+             "waves": [{"axis": "x", "amp": 2, "period": 2.9, "step": 20}]}
+  }
+ }
+}

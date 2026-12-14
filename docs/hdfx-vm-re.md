@@ -4,7 +4,7 @@ What D2R.exe's particle-script runtime does, read from the statics of the decryp
 (a memory dump of build 93847, image timestamp 0x6ab3782c, with file offset = RVA; addresses below are RVAs,
 VA = 0x140000000 + RVA), decompiled with Ghidra 12.1.4 headless (`tools/ghidra_scripts/`, knowledge/engine-re.md: find a function by its
 registered name, follow rip-relative references, list its callers).
-The interpreter is `hdkit/fx/vm.py`; every behaviour below has a test in `tests/test_hdfx_vm.py`
+The interpreter is `assetkit/fx/vm.py`; every behaviour below has a test in `tests/test_hdfx_vm.py`
 (class `D2RKernels`).
 
 ## How to find things
@@ -201,7 +201,7 @@ come from T. Settling it needs the missile instance matrix from a capture (g4's 
 
 ## scene.intersect: what the game does (lane r3-intersect)
 
-Read in the decompiled image as above. Ported in `hdkit/fx/collide.py`,
+Read in the decompiled image as above. Ported in `assetkit/fx/collide.py`,
 tests `tests/test_hdfx_collide.py`.
 
 - **Kernel** 0xbf18d0 (intersect) / 0xbf2230 (intersectExt): if the scene interface (`SceneCtx+8 -> +0x60`, 0xae0e80)

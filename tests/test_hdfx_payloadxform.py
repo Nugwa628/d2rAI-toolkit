@@ -9,13 +9,13 @@ import types
 import unittest
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
-from hdkit.fx import routing as rt
-from hdkit.fx import sim, vm
+from assetkit.fx import routing as rt
+from assetkit.fx import sim, vm
 
 F32 = np.float32
 ROOT = (os.environ.get("HDFX_D2R_ROOT") or "/nonexistent")

@@ -10,21 +10,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.view import camera  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1", "GPU tests: set HDFX_GPU_TESTS=1 (gate first)")
 class ModelOrmAlpha(unittest.TestCase):
     def test_preview_uses_orm_alpha_for_emissive_only(self):
-        from hdkit.view import gpu, gr2, scene
+        from assetkit.view import gpu, gr2, scene
 
         cam = camera.OrthoCamera(k=10.0)
         right, up, normal = cam.basis()

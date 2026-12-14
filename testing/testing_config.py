@@ -8,6 +8,7 @@ TOML (or JSON) file. Where the file is looked for:
   3. ./modkit-testing.toml in the current folder
 
 Copy testing/testing.example.toml to modkit-testing.toml and edit it. Missing keys fall back to DEFAULTS below.
+With no config found at all, load() raises ConfigError: the tools refuse to touch a slot rather than run on DEFAULTS.
 Relative paths in the file are relative to the folder of the config file. `~` and %ENV% / $ENV are expanded.
 
 This module only reads files and does path math. It never touches a game.
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 import copy
 import json
+import math
 import os
 import re
 from typing import Any
@@ -40,14 +42,15 @@ DEFAULTS: dict[str, Any] = {
         "window_step": [60, 40],
         "copy_mode": "copy",            # "copy" or "hardlink" (hard links only for link_dirs, same drive)
         "link_dirs": ["Data"],          # top-level folders that may be hard-linked (read-only game data)
-        "exclude": ["Logs"],            # top-level names that are not copied into a slot
+        "exclude": ["Logs"],            # names or paths ("d2rloader/plugins") not copied into a slot
         "mods_policy": "skip",          # "skip": the mods folder is not copied (the installer fills it); "copy"
     },
     "mod": {
         "name": "My Mod",
         "folder": "MyMod",              # folder name under <game>/mods/
         "plugins_subdir": "d2rloader/plugins",   # inside the mod folder
-        "plugin_dlls": [],              # file names in plugins_subdir
+        "plugin_dlls": [],              # file names in plugins_subdir; `lock` restores a missing one from plugin_sources (if set)
+        "plugin_sources": [],           # folders holding builds of plugin_dlls (newest wins); empty: lock only warns
         "modinfo_files": ["{folder}.mpq/modinfo.json", "modinfo.json"],   # inside the mod folder
     },
     "saves": {
@@ -78,6 +81,7 @@ DEFAULTS: dict[str, Any] = {
         "command_max": 500,
         "idx_magic": 0, "idx_active": 1, "idx_x": 2, "idx_y": 3, "idx_buttons": 4, "idx_mods": 5, "idx_seq": 6,
         "idx_flags": 7, "idx_cmd_seq": 8, "idx_cmd_ack": 9, "idx_cmd_result": 10,
+        "idx_player_x": -1, "idx_player_y": -1, "idx_player_level": -1,  # optional (-1 = the plugin offers none): the player's world subtile and level id
         "flag_background": 1,           # value written to idx_flags: do not bring the game window to the front
         "word_file": "my-testharness.txt",              # in the plugins folder; its presence turns the harness on
         "console_file": "my-testharness-console.txt",   # in the plugins folder; the plugin appends command output
@@ -87,6 +91,16 @@ DEFAULTS: dict[str, Any] = {
     "runs": {
         "dir": "~/modkit-runs",         # lock directories, run folders, release-install state
         "screenshots_dir": "screenshots",
+    },
+    "input": {
+        "hover_lead": 0.016,
+        "hover": 0.05,
+        "button_hold": 0.03,
+        "click_settle": 0.10,
+        "key_lead": 0.03,
+        "key_hold": 0.03,
+        "key_settle": 0.10,
+        "char_interval": 0.03,
     },
     "seats": {
         # A machine-wide game budget shared by every project on the PC. See docs/testing.md "Shared seats".
@@ -100,6 +114,7 @@ DEFAULTS: dict[str, Any] = {
         "modules": ["example_checks"],  # modules that register checks with @check
         "paths": [],                    # extra folders put on sys.path to find them
         "start_timeout": 120,
+        "expected_plugins": 0,          # smoke check loader-reports: the "N plugins loaded" count to assert (0 = do not assert)
         "echo_command": "echo modkit-check",
         "menu_min_mean": 6.0,           # example check main-menu-visible: a screen is "not blank" above these
         "menu_min_stddev": 8.0,
@@ -156,12 +171,21 @@ def read_file(path: str) -> dict:
         raise ConfigError(f"config {path} is not valid: {e}") from e
 
 
-def load(path: str | None = None, env: dict | None = None, cwd: str | None = None) -> "Config":
-    """Load the config. With no file found at all the defaults are used (install_dir is then empty and every
-    command that needs it says so)."""
+NO_CONFIG_MSG = ("no testing config found: pass --config FILE, set MODKIT_TESTING_CONFIG, or put modkit-testing.toml "
+                 "in the current folder (copy testing/testing.example.toml). The tools do not fall back to the "
+                 "built-in defaults, because those name no game folder or mod and would touch the wrong slot")
+
+
+def load(path: str | None = None, env: dict | None = None, cwd: str | None = None,
+         allow_defaults: bool = False) -> "Config":
+    """Load the config. With no file found the call raises ConfigError: a tool must never touch a slot on the
+    built-in defaults. Only a caller that touches no slot (listing checks) passes allow_defaults=True, which
+    returns the defaults (install_dir is then empty and every command that needs it says so)."""
     found = find_config_path(path, env, cwd)
     if found is None:
-        return Config({}, None)
+        if allow_defaults:
+            return Config({}, None)
+        raise ConfigError(NO_CONFIG_MSG)
     return Config(read_file(found), os.path.abspath(found))
 
 
@@ -203,6 +227,16 @@ class Config:
             raise ConfigError("saves.slot_name must contain {slot}")
         if not re.fullmatch(r"[A-Za-z0-9._ -]+", self.data["mod"]["folder"]):
             raise ConfigError("mod.folder must be a plain folder name")
+        names = [self.save_name(k).lower() for k in range(1, g["slot_count"] + 1)]
+        if len(set(names)) != len(names):  # a shared save folder would let one slot's run change another's characters
+            raise ConfigError("saves.slot1_name and saves.slot_name give two slots the same save folder")
+        timings = self.data["input"]
+        if not isinstance(timings, dict):
+            raise ConfigError("input must be a table")
+        for name in DEFAULTS["input"]:
+            seconds = timings[name]
+            if type(seconds) not in (int, float) or not 0 <= seconds < math.inf:
+                raise ConfigError(f"input.{name} must be a finite, non-negative number of seconds")
 
     # ------------------------------------------------------------ slots
 
@@ -290,9 +324,35 @@ class Config:
     def base_loader_path(self, n: int) -> str:
         return os.path.join(self.slot_dir(n), self.data["game"]["loader_exe"])
 
+    def owner_loader_name(self, n: int, owner: str | None) -> str:
+        """The loader copy a game of slot N runs as while OWNER holds the lock: <stem>-sN-<owner><ext>, so Task
+        Manager shows whose game it is. No owner: the plain slot copy."""
+        if int(n) == 1 or not owner:
+            return self.loader_name(n)
+        stem, ext = os.path.splitext(self.loader_name(n))
+        return f"{stem}-{owner}{ext}"
+
     def process_names(self, n: int) -> tuple[str, ...]:
+        """Exact image names of slot N's processes. Owner copies (owner_loader_name) match process_pattern too."""
         g = self.data["game"]
         return tuple(sorted({g["loader_exe"].lower(), self.loader_name(n).lower(), g["game_exe"].lower()}))
+
+    def process_pattern(self, n: int) -> str:
+        """The image name of slot N's owner copies, as a glob: <stem>-sN-*<ext> ("" for slot 1: it has none)."""
+        if int(n) == 1:
+            return ""
+        stem, ext = os.path.splitext(self.loader_name(n))
+        return f"{stem}-*{ext}"
+
+    def is_process_name(self, n: int, name: str) -> bool:
+        """True for an image name slot N's game may run as (its path must still be checked: slots share names)."""
+        nm = name.lower()
+        if nm in self.process_names(n):
+            return True
+        if int(n) == 1:
+            return False
+        stem, ext = os.path.splitext(self.loader_name(n).lower())
+        return nm.startswith(stem + "-") and nm.endswith(ext) and len(nm) > len(stem) + 1 + len(ext)
 
     def loader_config_path(self, n: int) -> str:
         return os.path.join(self.slot_dir(n), *self.data["loader"]["config_file"].split("/"))

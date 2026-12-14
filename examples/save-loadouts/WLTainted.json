@@ -1,0 +1,268 @@
+{
+ "description": "Demon Tainted summoner",
+ "class": "Warlock",
+ "name": "WLTainted",
+ "level": 99,
+ "open_hell": true,
+ "stats": {
+  "strength": 95,
+  "dexterity": 35,
+  "vitality": 415,
+  "energy": 25
+ },
+ "skills": {
+  "Summon Goatman": 20,
+  "Demonic Mastery": 20,
+  "Death Mark": 1,
+  "Summon Tainted": 20,
+  "Summon Defiler": 1,
+  "Blood Oath": 13,
+  "Engorge": 1,
+  "Blood Boil": 20,
+  "Consume": 1,
+  "Bind Demon": 1
+ },
+ "items": [
+  {
+   "runeword": "Heart of the Oak",
+   "base": "Flail",
+   "slot": "right_hand"
+  },
+  {
+   "unique": "Ars Tor'Baalos",
+   "slot": "left_hand",
+   "sockets": [
+    "Um"
+   ]
+  },
+  {
+   "unique": "Griffon's Eye",
+   "slot": "head"
+  },
+  {
+   "runeword": "Chains of Honor",
+   "base": "Dusk Shroud",
+   "slot": "torso"
+  },
+  {
+   "unique": "Mara's Kaleidoscope",
+   "slot": "neck"
+  },
+  {
+   "unique": "Magefist",
+   "slot": "gloves"
+  },
+  {
+   "unique": "Sandstorm Trek",
+   "slot": "feet"
+  },
+  {
+   "unique": "Arachnid Mesh",
+   "slot": "belt"
+  },
+  {
+   "unique": "The Stone of Jordan",
+   "slot": "right_ring"
+  },
+  {
+   "unique": "The Stone of Jordan",
+   "slot": "left_ring"
+  },
+  {
+   "unique": "Hellfire Torch",
+   "at": [
+    9,
+    4
+   ]
+  },
+  {
+   "unique": "Annihilus",
+   "at": [
+    9,
+    6
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    0,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    1,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    2,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    3,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    4,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    5,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    6,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    7,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Fiendish",
+   "at": [
+    8,
+    4
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    0,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    1,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    2,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    3,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    4,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    5,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    6,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    7,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    8,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    9,
+    7
+   ]
+  }
+ ]
+}

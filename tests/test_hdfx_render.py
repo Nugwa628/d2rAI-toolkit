@@ -1,4 +1,4 @@
-"""hdkit.fx render pieces: packers (billboard modes, atlas, ribbons, sort, meshes, decals, lights), the renderer-spec
+"""assetkit.fx render pieces: packers (billboard modes, atlas, ribbons, sort, meshes, decals, lights), the renderer-spec
 reader on a synthetic .particles file, materials from props, the fake simulation, and (with a GPU adapter) one composite
 render. No game files needed; a real effect is read when the d2r extract is present."""
 import os
@@ -8,15 +8,15 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import packers as pk, rspec, sim  # noqa: E402
-from hdkit.fx.render import Material, Post, sort_draws, FxDraw  # noqa: E402
-from hdkit.view import camera  # noqa: E402
+from assetkit.fx import packers as pk, rspec, sim  # noqa: E402
+from assetkit.fx.render import Material, Post, sort_draws, FxDraw  # noqa: E402
+from assetkit.view import camera  # noqa: E402
 
 D2R = Path((os.environ.get("HDFX_D2R_ROOT") or "/nonexistent"))
 MEPH = D2R / "hd/vfx/particles/character/enemy/mephisto/vfx_mephisto_ambient.particles"
@@ -161,8 +161,8 @@ class Packers(unittest.TestCase):
         f = float(pk.light_falloff(10.0, 20.0, -1.6))
         self.assertAlmostEqual(f, (1 - 0.5 ** 1.6) ** 2 / (1 + pk.LIGHT_INV_SQ * 100), places=6)
         self.assertEqual(float(pk.light_falloff(25.0, 20.0, -1.6)), 0.0)
-        from hdkit.fx import render as R
-        from hdkit.view import camera
+        from assetkit.fx import render as R
+        from assetkit.view import camera
         cam = camera.OrthoCamera()
         P = R.ground_points(cam, (50.0, 40.0), (100, 80))
         np.testing.assert_allclose(P[..., 1], 0.0, atol=1e-9)
@@ -269,7 +269,7 @@ class Spec(unittest.TestCase):
 
 class Inputs(unittest.TestCase):
     def test_inputs_from_streams_consts_and_enabled(self):
-        from hdkit.fx.render import inputs_for
+        from assetkit.fx.render import inputs_for
         r = rspec.RSpec(0, 5, "mesh", "m", True, "L", {}, {
             "Position": rspec.Input("Position", "16"), "Color.Color": rspec.Input("Color.Color", "1A"),
             "Blend.BaseContribution": rspec.Input("Blend.BaseContribution", "99", "float", (0.5,)),
@@ -285,7 +285,7 @@ class Inputs(unittest.TestCase):
 
     @unittest.skipUnless(MEPH.exists(), "d2r extract absent")
     def test_mephisto_inputs_from_sim(self):
-        from hdkit.fx.render import inputs_for
+        from assetkit.fx.render import inputs_for
         e = rspec.load(MEPH)
         s = sim.Sim(MEPH.read_bytes())
         s.seek(1.0)
@@ -299,7 +299,7 @@ class Inputs(unittest.TestCase):
 
 class Lights(unittest.TestCase):
     def test_state_lights_become_points(self):
-        from hdkit.fx.render import FxRenderer
+        from assetkit.fx.render import FxRenderer
         f = object.__new__(FxRenderer)                    # no GPU needed for this part
         f.lights = []
         e = rspec.RenderEffect("x", [rspec.RSpec(3, 9, "light", "Diablo_Light", True, "L",
@@ -315,7 +315,7 @@ class Lights(unittest.TestCase):
 
 class Misc(unittest.TestCase):
     def test_post_exposure(self):
-        from hdkit.fx.render import GAME_EXPOSURE
+        from assetkit.fx.render import GAME_EXPOSURE
 
         class R:
             exposure = 0.25
@@ -327,12 +327,12 @@ class Misc(unittest.TestCase):
         self.assertAlmostEqual(Post(R(), exposure=0.073125).game_exposure(), 0.073125)
         self.assertAlmostEqual(Post().game_exposure(), GAME_EXPOSURE)
         self.assertAlmostEqual(Post(R()).physical_scale(), 0.25 / np.pi)
-        from hdkit.view import rig
+        from assetkit.view import rig
         self.assertAlmostEqual(rig.exposure_for_ev(4.0), GAME_EXPOSURE, places=6)
 
     def test_inverse_encode_round_trip(self):
-        from hdkit.fx.render import inverse_encode
-        from hdkit.view import rig
+        from assetkit.fx.render import inverse_encode
+        from assetkit.view import rig
         r = rig.resolve("game")
         x = np.array([[0.05, 0.4, 2.0], [0.0, 1.0, 5.0]])
         d = np.clip(r.encode(x), 0.0, 1.0)
@@ -340,8 +340,8 @@ class Misc(unittest.TestCase):
         np.testing.assert_allclose(np.clip(r.encode(back), 0, 1), d, atol=2e-3)
 
     def test_hdr_over_bg_adds_in_scene_light(self):
-        from hdkit.fx.render import hdr_over_bg
-        from hdkit.view import gpu as G, rig
+        from assetkit.fx.render import hdr_over_bg
+        from assetkit.view import gpu as G, rig
         r = rig.resolve("game")
         bg = np.full((2, 2, 3), G.srgb_decode(np.array(0.2)))
         lin = np.zeros((2, 2, 4))
@@ -393,8 +393,8 @@ def _adapter():
 @unittest.skipUnless(os.environ.get("HDFX_GPU_TESTS") == "1" and _adapter(), "GPU tests: set HDFX_GPU_TESTS=1 (gate first)")
 class Gpu(unittest.TestCase):
     def test_additive_billboard_over_ground(self):
-        from hdkit.fx import render as fr
-        from hdkit.view import gpu
+        from assetkit.fx import render as fr
+        from assetkit.view import gpu
 
         class NoVfs:
             def exists(self, p):
@@ -416,7 +416,7 @@ class Gpu(unittest.TestCase):
 
 
 class GameCam(unittest.TestCase):
-    """hdkit.fx.calib.gamecam on calib r3's numbers (cb3 of draw 27788, Mephisto's world matrix of draw 24407)."""
+    """assetkit.fx.calib.gamecam on calib r3's numbers (cb3 of draw 27788, Mephisto's world matrix of draw 24407)."""
     CB3 = np.zeros((20, 4))
     CB3[0] = (1600, 900, 1 / 1600, 1 / 900)
     CB3[5:9] = [(0.70711, -0.35355, 0.61237, 0), (0, 0.86603, 0.5, 0), (-0.70711, -0.35355, 0.61237, 0),
@@ -426,7 +426,7 @@ class GameCam(unittest.TestCase):
     MEPH = np.array([[-0.1951, 0, 0.9808, 0], [0, 1, 0, 0], [-0.9808, 0, -0.1951, 0], [10949.0615, 0.0328, 11573.0615, 1]])
 
     def test_view(self):
-        from hdkit.fx.calib import gamecam
+        from assetkit.fx.calib import gamecam
         gv = gamecam.from_cb3(self.CB3)
         self.assertAlmostEqual(gv.el, 30.0, places=2)
         self.assertAlmostEqual(gv.az, 45.0, places=2)
@@ -446,7 +446,7 @@ class GameCam(unittest.TestCase):
         np.testing.assert_allclose(px, gv.project(P), atol=0.05)
 
     def test_rot_y_convention(self):
-        from hdkit.fx.calib import gamecam
+        from assetkit.fx.calib import gamecam
         R = camera.rot_y(-101.25)
         M = np.eye(4)
         M[:3, :3] = R.T
@@ -457,7 +457,7 @@ class Rebased(unittest.TestCase):
     """gr2.Skeleton.rebased: a model skeleton missing the file's upper bones (Mephisto's cog) takes the file hierarchy."""
     @staticmethod
     def _sk(bones):
-        from hdkit.view import gr2
+        from assetkit.view import gr2
 
         class T:
             def __init__(self, p):
@@ -466,7 +466,7 @@ class Rebased(unittest.TestCase):
                                                      "InverseWorldTransform": list(np.eye(4).ravel())} for n, pi, pos in bones]})
 
     def test_cog_lift(self):
-        from hdkit.view import gr2
+        from assetkit.view import gr2
         full = self._sk([("root", -1, (0, 0, 0)), ("cog", 0, (0, 6.9, 0)), ("spine", 1, (0, 0, 0)), ("pelvis", 1, (0, -0.02, 0))])
         model = self._sk([("spine", -1, (0, 0, 0)), ("pelvis", -1, (0, 6.1, 0))])
         model.iwt[1][1, 3] = -6.1

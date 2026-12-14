@@ -78,3 +78,22 @@ def no_new_crash_files(ctx):
     new = ctx.game.new_crash_files(ctx.shared.get("crash_before", []))
     assert not new, f"new crash files: {new}"
     return "no crash files"
+
+
+@check("loader-reports", tags=["smoke"])
+def loader_reports(ctx):
+    """The loader log reports the expected plugin count; loader 1.4.0 monitor reports are read; the last exit code is shown."""
+    import re
+    cfg, g = ctx.cfg, ctx.game
+    with open(cfg.loader_log(ctx.slot), encoding="utf-8", errors="replace") as f:
+        counts = re.findall(r"(\d+) plugins loaded", f.read())
+    want = int(cfg["checks"]["expected_plugins"])
+    assert not want or (counts and int(counts[-1]) == want), f"expected {want} plugins loaded, the log says {counts[-1:] or 'nothing'}"
+    d = cfg.crash_dir(ctx.slot)
+    notes = []
+    for c in g.crash_files():
+        if c.startswith(game_ctl.MONITOR_REPORT) and c.endswith(".log"):
+            with open(os.path.join(d, c), encoding="utf-8", errors="replace") as f:
+                notes.append(f"{c}: {f.read(300).strip()!r}")
+    codes = {pid: (hex(x) if x is not None else "unknown") for pid, x in g.exit_codes.items()}
+    return f"plugins loaded: {counts[-1:] or 'none logged'}; monitor reports: {notes or 'none'}; last exit codes: {codes or 'none yet'}"

@@ -5,10 +5,12 @@ No game, no network. Locks and copies happen in a temporary folder.
 from __future__ import annotations
 
 import contextlib
+import datetime
 import io
 import json
 import os
 import sys
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -21,6 +23,27 @@ import game_slots as gs  # noqa: E402
 import testing_config as tc  # noqa: E402
 
 
+# Tests never read the machine's real slot table: every test here sees an empty one unless it sets its own.
+_ISOLATION = None
+
+
+def setUpModule():
+    global _ISOLATION
+    tmp = tempfile.TemporaryDirectory()
+    path = os.path.join(tmp.name, "slots.toml")
+    Path(path).write_text("[owners]\n", encoding="utf-8")
+    patch = mock.patch.dict(os.environ, {"MODKIT_SLOTS_FILE": path})
+    patch.start()
+    os.environ.pop("MODKIT_PROJECT", None)
+    _ISOLATION = (tmp, patch)
+
+
+def tearDownModule():
+    tmp, patch = _ISOLATION
+    patch.stop()
+    tmp.cleanup()
+
+
 def make_cfg(tmp: str, **over) -> tc.Config:
     t = Path(tmp).as_posix()
     data = {
@@ -31,6 +54,13 @@ def make_cfg(tmp: str, **over) -> tc.Config:
     }
     data = tc.deep_merge(data, over)
     return tc.Config(data, base_dir=tmp)
+
+
+def exe_stub(ver: str = "1.3.1") -> bytes:
+    """Bytes with just a VS_FIXEDFILEINFO after the UTF-16 key: what release/publish_release.exe_version reads."""
+    ma, mi, pa = (int(x) for x in ver.split("."))
+    return (b"MZ" + "VS_VERSION_INFO".encode("utf-16-le") + b"\0\0" + bytes.fromhex("bd04effe")
+            + struct.pack("<III", 0x10000, (ma << 16) | mi, pa << 16))
 
 
 def dead(_pid):
@@ -47,8 +77,28 @@ class ConfigTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dir = self.tmp.name
 
-    def test_defaults_without_a_file(self):
-        c = tc.load(None, env={}, cwd=self.dir)
+    def test_no_file_is_refused(self):
+        with self.assertRaises(tc.ConfigError) as e:
+            tc.load(None, env={}, cwd=self.dir)
+        self.assertIn("no testing config found", str(e.exception))
+
+    def test_slot_tools_refuse_without_a_config(self):
+        import game_ctl
+        import release_install
+        import slot_install
+        with mock.patch.dict(os.environ, {}, clear=False), mock.patch("os.getcwd", return_value=self.dir):
+            os.environ.pop(tc.ENV_CONFIG, None)
+            for mod, argv in ((gs, ["status"]), (game_ctl, ["--slot", "2", "status"]),
+                              (release_install, ["restore", "--slot", "2"]),
+                              (slot_install, ["--slot", "2", self.dir])):
+                err = io.StringIO()
+                with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                    rc = mod.main(argv)
+                self.assertEqual(rc, 2, mod.__name__)
+                self.assertIn("no testing config found", err.getvalue(), mod.__name__)
+
+    def test_defaults_only_when_asked(self):
+        c = tc.load(None, env={}, cwd=self.dir, allow_defaults=True)
         self.assertIsNone(c.source)
         self.assertEqual(c.slot_count, 3)
         with self.assertRaises(tc.ConfigError):
@@ -151,6 +201,67 @@ class SlotPathTests(unittest.TestCase):
             c.run_dir("../escape")
         c2 = make_cfg(self.tmp.name, harness={"words": ["tag=s{slot}", "x"]})
         self.assertEqual(c2.harness_words(3), ["tag=s3", "x"])
+
+
+class OwnerNameTests(unittest.TestCase):
+    """The lock owner in the game's window title and loader process name."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = make_cfg(self.tmp.name, game={"slot_count": 10})
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_issue_number_and_tag(self):
+        self.assertEqual(gs.issue_number("agent-492-uberdiab"), "492")
+        self.assertEqual(gs.issue_number("mymod2-lane-9"), "9")
+        self.assertIsNone(gs.issue_number("r09-slot10"))  # digits inside a word are not an issue
+        self.assertIsNone(gs.issue_number("manual"))
+        self.assertIsNone(gs.issue_number("run-12345"))  # game_ctl's default owner is a pid, not an issue
+        self.assertIsNone(gs.issue_number(None))
+        self.assertEqual(gs.slot_tag(8, "agent-492-uberdiab"), "[S8 #492 agent-492-uberdiab]")
+        self.assertEqual(gs.slot_tag(3, "manual"), "[S3 manual]")
+        self.assertEqual(gs.slot_tag(3, None), "[S3]")
+
+    def test_tagged_title_replaces_an_old_tag(self):
+        t = gs.tagged_title("Diablo II: Resurrected", 8, "agent-492-uberdiab")
+        self.assertEqual(t, "[S8 #492 agent-492-uberdiab] Diablo II: Resurrected")
+        self.assertEqual(gs.tagged_title(t, 8, "lane-b"), "[S8 lane-b] Diablo II: Resurrected")
+        self.assertEqual(gs.strip_slot_tag(t), "Diablo II: Resurrected")
+        self.assertEqual(gs.strip_slot_tag("[Something] else"), "[Something] else")
+
+    def test_owner_loader_name_and_matching(self):
+        c = self.cfg
+        self.assertEqual(c.owner_loader_name(8, "agent-492-uberdiab"), "D2RLoader-s8-agent-492-uberdiab.exe")
+        self.assertEqual(c.owner_loader_name(8, None), "D2RLoader-s8.exe")
+        self.assertEqual(c.owner_loader_name(1, "x"), "D2RLoader.exe")
+        self.assertTrue(c.is_process_name(8, "D2RLoader-s8-agent-492-uberdiab.exe"))
+        self.assertTrue(c.is_process_name(8, "D2RLoader-s8.exe"))
+        self.assertTrue(c.is_process_name(8, "D2R.exe"))
+        self.assertFalse(c.is_process_name(1, "D2RLoader-s1-x.exe"))
+        self.assertFalse(c.is_process_name(1, "D2RLoader-s10-x.exe"))
+        self.assertFalse(c.is_process_name(10, "D2RLoader-s1-x.exe"))
+        self.assertFalse(c.is_process_name(8, "D2RLoader-s8-.exe"))
+        self.assertEqual(c.process_pattern(8), "D2RLoader-s8-*.exe")
+        self.assertEqual(c.process_pattern(1), "")
+
+    def test_owner_loader_links_and_cleans_old_copies(self):
+        import game_ctl
+        c = self.cfg
+        d = Path(c.slot_dir(8))
+        d.mkdir(parents=True)
+        (d / "D2RLoader.exe").write_bytes(b"loader")
+        (d / "D2RLoader-s8.exe").write_bytes(b"loader")
+        (d / "D2RLoader-s8-old-owner.exe").write_bytes(b"loader")
+        gs.acquire(c, 8, "agent-492-uberdiab", pid=0)
+        g = game_ctl.Game(c, 8, owner="agent-492-uberdiab", log=lambda _m: None)
+        p = g.owner_loader()
+        self.assertEqual(os.path.basename(p), "D2RLoader-s8-agent-492-uberdiab.exe")
+        self.assertEqual(Path(p).read_bytes(), b"loader")
+        self.assertFalse((d / "D2RLoader-s8-old-owner.exe").exists())
+        self.assertTrue((d / "D2RLoader-s8.exe").exists())
+        self.assertEqual(g.owner_loader(), p)  # second start: reused
 
 
 class OwnerTextTests(unittest.TestCase):
@@ -337,6 +448,86 @@ class LockTests(unittest.TestCase):
         self.assertFalse(gs.acquire_wait(solo, "any", "x")[0])
 
 
+class LockGuardTests(unittest.TestCase):
+    """A run that does not hold a slot's lock cannot drive its game (#285)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = make_cfg(self.tmp.name)
+        import game_ctl
+        self.gc = game_ctl
+
+    def cli(self, owner, *argv):
+        err = io.StringIO()
+        game = mock.MagicMock()
+        real = self.gc.Game.require_lock
+        game.require_lock.side_effect = lambda: real(game)
+        game.cfg, game.slot, game.owner = self.cfg, 2, owner
+        with mock.patch.object(self.gc, "Game", return_value=game) as made,                 mock.patch.object(self.gc.tc, "load", return_value=self.cfg),                 mock.patch.dict(os.environ, {"MODKIT_RUN": ""}),                 contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+            rc = self.gc.main(["--slot", "2", *(["--owner", owner] if owner else []), *argv])
+        self.made = made
+        return rc, err.getvalue(), game
+
+    def test_holds_lock(self):
+        self.assertIn("not locked", gs.holds_lock(self.cfg, 2, "lane-a"))
+        gs.acquire(self.cfg, 2, "lane-a")
+        self.assertIsNone(gs.holds_lock(self.cfg, 2, "lane-a"))
+        self.assertIn("lane-a", gs.holds_lock(self.cfg, 2, "lane-b"))
+        self.assertIsNotNone(gs.holds_lock(self.cfg, 2, None))
+        self.assertIsNotNone(gs.holds_lock(self.cfg, 1, "lane-a"))
+
+    def test_check_command(self):
+        gs.acquire(self.cfg, 2, "lane-a")
+        with mock.patch.object(gs.tc, "load", return_value=self.cfg), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gs.main(["check", "2", "lane-a"]), 0)
+            self.assertEqual(gs.main(["check", "2", "lane-b"]), 1)
+
+    def test_a_second_owner_is_refused_and_the_owner_passes(self):
+        gs.acquire(self.cfg, 2, "lane-a")
+        for argv in (["console", "cheat god 1"], ["click", "0.5", "0.5"], ["key", "g"], ["shot", "x"], ["stop"], ["harness", "on"]):
+            with self.subTest(argv):
+                rc, err, game = self.cli("lane-b", *argv)
+                self.assertEqual(rc, 2)
+                self.assertIn("lane-a", err)
+                for name in ("console_text", "click", "key", "shot", "stop", "harness_switch"):
+                    getattr(game, name).assert_not_called()
+        rc, err, game = self.cli("lane-a", "key", "g")
+        self.assertEqual((rc, err), (0, ""))
+        game.key.assert_called_once_with("g")
+
+    def test_no_owner_is_refused_for_every_command_but_status(self):
+        for argv in (["start"], ["stop"], ["console", "x"], ["shot"]):
+            with self.subTest(argv):
+                rc, err, _ = self.cli(None, *argv)
+                self.assertEqual(rc, 2)
+                self.assertIn("MODKIT_RUN", err)
+        rc, err, _ = self.cli(None, "status")
+        self.assertEqual((rc, err), (0, ""))
+
+    def test_main_hands_the_owner_to_game(self):
+        self.cli("lane-a", "status")
+        self.assertEqual(self.made.call_args.kwargs["owner"], "lane-a")
+
+    def test_start_is_refused_under_another_owners_lock(self):
+        gs.acquire(self.cfg, 2, "lane-a")
+        ok, msg, _ = gs.ensure_lock(self.cfg, 2, "lane-b")
+        self.assertFalse(ok)
+        self.assertIn("lane-a", msg)
+
+    def test_a_manual_pid_0_lock_passes_for_its_owner(self):
+        gs.acquire(self.cfg, 2, "lane-a", pid=0)
+        self.assertIsNone(gs.holds_lock(self.cfg, 2, "lane-a"))
+        rc, err, game = self.cli("lane-a", "key", "g")
+        self.assertEqual((rc, err), (0, ""))
+        game.key.assert_called_once_with("g")
+
+    def test_an_unlocked_slot_refuses_too(self):
+        rc, err, _ = self.cli("lane-a", "console", "cheat god 1")
+        self.assertEqual(rc, 2)
+        self.assertIn("not locked", err)
+
+
 class SetupTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -347,7 +538,7 @@ class SetupTests(unittest.TestCase):
         (inst / "Data" / "data" / "big.bin").write_bytes(b"x" * 1000)
         (inst / "Logs").mkdir()
         (inst / "Logs" / "a.log").write_text("log")
-        (inst / "D2RLoader.exe").write_bytes(b"loader-bytes")
+        (inst / "D2RLoader.exe").write_bytes(exe_stub())
         (inst / "D2R.exe").write_bytes(b"game-bytes")
         (inst / "d2rloader" / "config").mkdir(parents=True)
         (inst / "d2rloader" / "config" / "d2rloader.toml").write_text('[d2rloader]\n# default_mod = ""\n')
@@ -358,7 +549,7 @@ class SetupTests(unittest.TestCase):
         r = gs.setup(self.cfg, 2, out=lambda m: None)
         dst = Path(self.cfg.slot_dir(2))
         self.assertEqual((dst / "Data" / "data" / "big.bin").read_bytes(), b"x" * 1000)
-        self.assertEqual((dst / "D2RLoader-s2.exe").read_bytes(), b"loader-bytes")
+        self.assertEqual((dst / "D2RLoader-s2.exe").read_bytes(), exe_stub())
         self.assertFalse((dst / "Logs").exists())  # excluded
         self.assertFalse((dst / "mods").exists())  # mods_policy skip
         self.assertTrue(os.path.isdir(self.cfg.save_dir(2)))
@@ -366,6 +557,29 @@ class SetupTests(unittest.TestCase):
         again = gs.setup(self.cfg, 2)
         self.assertEqual(again["files"]["copied"], 0)  # nothing changed: nothing copied
         self.assertIn('default_mod = "MyMod"', Path(self.cfg.loader_config_path(2)).read_text())  # kept
+
+    def test_setup_excludes_game_local_winhttp(self):
+        source = Path(self.cfg.install_dir, "WinHTTP.DLL")
+        source.write_bytes(b"local proxy fixture")
+
+        gs.setup(self.cfg, 2, out=lambda m: None)
+
+        self.assertFalse(Path(self.cfg.slot_dir(2), source.name).exists())
+        self.assertEqual(source.read_bytes(), b"local proxy fixture")
+
+    def test_exclude_takes_paths_below_the_top_level(self):
+        inst = Path(self.cfg.install_dir)
+        (inst / "d2rloader" / "plugins").mkdir(parents=True)
+        (inst / "d2rloader" / "plugins" / "user-plugin.dll").write_bytes(b"p")
+        (inst / "d2rloader" / "crashes").mkdir()
+        (inst / "d2rloader" / "crashes" / "dump.dmp").write_bytes(b"d")
+        cfg = make_cfg(self.tmp.name, game={"exclude": ["Logs", "d2rloader/plugins", "D2RLoader\Crashes\dump.dmp"]})
+        gs.setup(cfg, 2)
+        dst = Path(cfg.slot_dir(2))
+        self.assertFalse((dst / "d2rloader" / "plugins").exists())
+        self.assertFalse((dst / "d2rloader" / "crashes" / "dump.dmp").exists())
+        self.assertTrue((dst / "d2rloader" / "config" / "d2rloader.toml").exists())  # siblings still copied
+        self.assertFalse((dst / "Logs").exists())
 
     def test_sync_copies_only_what_changed_and_never_deletes(self):
         gs.setup(self.cfg, 2)
@@ -377,6 +591,20 @@ class SetupTests(unittest.TestCase):
         self.assertEqual((dst / "D2R.exe").read_bytes(), b"game-bytes-v2")
         self.assertTrue((dst / "extra.txt").exists())
 
+    def test_sync_removes_game_data_slot_one_dropped(self):
+        inst = Path(self.cfg.install_dir, "Data", "data")
+        (inst / "0000000012.idx").write_bytes(b"old")
+        gs.setup(self.cfg, 2)
+        dst = Path(self.cfg.slot_dir(2), "Data", "data")
+        (inst / "0000000012.idx").unlink()  # a patch replaces the index with a new one
+        (inst / "000000000d.idx").write_bytes(b"new")
+        r = gs.copy_install(self.cfg, 2)
+        self.assertEqual(r["removed"], 1)
+        self.assertFalse((dst / "0000000012.idx").exists())
+        self.assertEqual((dst / "000000000d.idx").read_bytes(), b"new")
+        self.assertEqual((dst / "big.bin").read_bytes(), b"x" * 1000)
+        self.assertEqual((inst / "big.bin").read_bytes(), b"x" * 1000)  # slot 1 untouched
+
     def test_mods_policy_copy_and_savepath_and_default_mod(self):
         cfg = make_cfg(self.tmp.name, game={"mods_policy": "copy"})
         gs.setup(cfg, 3)
@@ -385,6 +613,9 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(info["name"], "x")  # other keys are kept
         toml = Path(cfg.loader_config_path(3)).read_text()
         self.assertIn('default_mod = "MyMod"', toml)
+        self.assertIn("always_enable_rotw_legacy_graphics_keybind = true", toml)
+        settings = json.loads(Path(cfg.save_dir(3), "Settings.json").read_text())
+        self.assertEqual(settings, {"First Time": 1, "Tutorial": 1})  # no logo videos, no gamma screen
         # slot 1's own copies are untouched
         self.assertEqual(json.loads(Path(cfg.mod_dir(1), "MyMod.mpq", "modinfo.json").read_text())["savepath"], "MyMod/")
         self.assertNotIn('default_mod = "MyMod"', Path(cfg.loader_config_path(1)).read_text())
@@ -427,6 +658,57 @@ class SetupTests(unittest.TestCase):
         with self.assertRaises(gs.SlotError):
             gs.setup(same, 2)
 
+    @unittest.skipUnless(os.name == "nt", "directory junctions are Windows-only")
+    def test_slot_folder_that_is_a_junction_to_the_install_is_refused(self):  # #350
+        import subprocess
+        slots = Path(self.cfg.slot_dir(2)).parent
+        slots.mkdir(parents=True)
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(slots / "slot-2"), self.cfg.install_dir], check=True,
+                       capture_output=True)
+        before = sorted(p.name for p in Path(self.cfg.install_dir).rglob("*"))
+        for fn in (gs.setup, gs.copy_install):
+            with self.assertRaises(gs.SlotError):
+                fn(self.cfg, 2)
+        self.assertEqual(sorted(p.name for p in Path(self.cfg.install_dir).rglob("*")), before)
+
+    def test_two_slots_in_one_folder_are_refused(self):  # #350: one lock per slot would not keep the other out
+        t = Path(self.tmp.name).as_posix()
+        for other in (f"{t}/slots/slot-2", f"{t}/slots/slot-2/inner"):
+            cfg = make_cfg(self.tmp.name, game={"slot_dirs": {"3": other}})
+            with self.assertRaises(gs.SlotError):
+                gs.guard_writable(cfg, 2)
+            with self.assertRaises(gs.SlotError):
+                gs.prepare_save_dir(cfg, 3)
+        gs.guard_writable(make_cfg(self.tmp.name, game={"slot_dirs": {"3": f"{t}/slots/slot-20"}}), 2)  # a prefix only
+
+    def test_slots_on_any_root_resolve_from_the_config(self):  # #350: no drive or folder is assumed
+        t = Path(self.tmp.name)
+        cfg = tc.Config({"game": {"install_dir": "game", "slots_dir": "$L350_ROOT/s", "slot_count": 3,
+                                  "slot_dirs": {"3": "other/three"}},
+                         "saves": {"root": "saves"}, "runs": {"dir": "runs"}},
+                        base_dir=str(t / "cfgdir"))
+        with mock.patch.dict(os.environ, {"L350_ROOT": str(t / "anywhere")}):
+            self.assertEqual(cfg.slot_dir(2), os.path.normpath(str(t / "anywhere" / "s" / "slot-2")))
+        self.assertEqual(cfg.slot_dir(3), os.path.normpath(str(t / "cfgdir" / "other" / "three")))
+        self.assertEqual(cfg.install_dir, os.path.normpath(str(t / "cfgdir" / "game")))
+        self.assertEqual(cfg.runs_dir, os.path.normpath(str(t / "cfgdir" / "runs")))
+        self.assertEqual(cfg.lock_path(2), os.path.join(cfg.runs_dir, "game.lock.2"))
+        self.assertEqual(len({cfg.save_dir(n) for n in (1, 2, 3)}), 3)  # every slot its own save folder
+
+    def test_shared_save_folder_is_a_config_error(self):  # #350: isolated saves
+        with self.assertRaises(tc.ConfigError):
+            make_cfg(self.tmp.name, saves={"slot1_name": "{folder}-s2"})
+
+    def test_plugin_sources_are_relative_to_the_config_and_only_copied(self):  # #350: no plugin is moved
+        t = Path(self.tmp.name)
+        (t / "build").mkdir()
+        (t / "build" / "my-plugin.dll").write_bytes(b"built")
+        cfg = make_cfg(self.tmp.name, mod={"plugin_sources": ["build"]})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(gs.restore_plugin_dlls(cfg, 2, out=lambda m: None), ["my-plugin.dll"])
+        self.assertEqual(Path(cfg.plugins_dir(2), "my-plugin.dll").read_bytes(), b"built")
+        self.assertEqual((t / "build" / "my-plugin.dll").read_bytes(), b"built")  # the build is still there
+
     def test_missing_install(self):
         cfg = make_cfg(self.tmp.name, game={"install_dir": f"{Path(self.tmp.name).as_posix()}/nope"})
         with self.assertRaises(gs.SlotError):
@@ -441,6 +723,42 @@ class SetupTests(unittest.TestCase):
         self.assertTrue(t2.rstrip().endswith('[d2rloader]\nk = "v"'))
         t3 = gs.set_toml_value("[d2rloader]\n", "d2rloader", "k", '"v"')
         self.assertEqual(t3, '[d2rloader]\nk = "v"\n')
+
+
+class LoaderVersionGuardTests(unittest.TestCase):  # #382
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cfg = make_cfg(self.tmp.name)
+        Path(self.cfg.install_dir).mkdir(parents=True)
+
+    def loader(self, folder, data):
+        Path(folder).mkdir(parents=True, exist_ok=True)
+        (Path(folder) / "D2RLoader.exe").write_bytes(data)
+        self.t = getattr(self, "t", 1000) + 100  # same size: the sync goes by mtime
+        os.utime(Path(folder) / "D2RLoader.exe", (self.t, self.t))
+
+    def test_setup_stops_when_the_loader_version_differs_unless_allowed(self):
+        self.loader(self.cfg.install_dir, exe_stub("1.3.1"))
+        gs.setup(self.cfg, 2, out=lambda m: None)  # a new slot takes the install's loader
+        self.assertEqual(gs.loader_version(self.cfg.base_loader_path(2)), "1.3.1")
+        self.loader(self.cfg.install_dir, exe_stub("1.4.0"))
+        with self.assertRaises(gs.SlotError) as e:
+            gs.setup(self.cfg, 2, out=lambda m: None)
+        self.assertIn("--allow-loader-change", str(e.exception))
+        self.assertEqual(gs.loader_version(self.cfg.base_loader_path(2)), "1.3.1")
+        gs.setup(self.cfg, 2, out=lambda m: None, allow_loader_change=True)
+        self.assertEqual(gs.loader_version(self.cfg.base_loader_path(2)), "1.4.0")
+
+    def test_setup_refuses_when_a_version_cannot_be_read(self):
+        self.loader(self.cfg.install_dir, exe_stub("1.3.1"))
+        gs.setup(self.cfg, 2, out=lambda m: None)
+        for slot_exe, inst_exe in ((b"MZ no version", exe_stub("1.3.1")), (exe_stub("1.3.1"), b"MZ no version")):
+            self.loader(self.cfg.slot_dir(2), slot_exe)
+            self.loader(self.cfg.install_dir, inst_exe)
+            with self.assertRaisesRegex(gs.SlotError, "unreadable"):
+                gs.setup(self.cfg, 2, out=lambda m: None)
+            gs.setup(self.cfg, 2, out=lambda m: None, allow_loader_change=True)
 
 
 class StatusAndCliTests(unittest.TestCase):
@@ -461,12 +779,42 @@ class StatusAndCliTests(unittest.TestCase):
             rc = gs.main(["--config", self.conf, *argv])
         return rc, out.getvalue(), err.getvalue()
 
+    def test_lock_restores_a_missing_plugin_dll_or_fails_loudly(self):  # #306
+        t = Path(self.tmp.name)
+        conf = json.loads(Path(self.conf).read_text())
+        conf["mod"] = {"folder": "MyMod", "plugin_dlls": ["h.dll"], "plugin_sources": [str(t / "a"), str(t / "b")]}
+        Path(self.conf).write_text(json.dumps(conf), encoding="utf-8")
+        cfg = tc.load(self.conf)
+        rc, _, err = self.cli("lock", "2", "lane-a")
+        self.assertEqual(rc, 3)
+        self.assertIn("h.dll", err)
+        self.assertIsNotNone(gs.lock_info(cfg, 2))  # the lock stays: unlock it
+        for d, body, when in (("a", b"old", 1000), ("b", b"new", 2000)):
+            (t / d).mkdir()
+            (t / d / "h.dll").write_bytes(body)
+            os.utime(t / d / "h.dll", (when, when))
+        rc, out, _ = self.cli("lock", "2", "lane-a")
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(Path(cfg.plugins_dir(2), "h.dll").read_bytes(), b"new")
+        Path(cfg.plugins_dir(2), "h.dll").write_bytes(b"mine")  # an existing DLL is kept
+        gs.restore_plugin_dlls(cfg, 2, out=lambda m: None)
+        self.assertEqual(Path(cfg.plugins_dir(2), "h.dll").read_bytes(), b"mine")
+
+    def test_lock_without_plugin_sources_only_warns(self):  # #306
+        conf = json.loads(Path(self.conf).read_text())
+        conf["mod"] = {"folder": "MyMod", "plugin_dlls": ["h.dll"]}
+        Path(self.conf).write_text(json.dumps(conf), encoding="utf-8")
+        rc, out, _ = self.cli("lock", "2", "lane-a")
+        self.assertEqual(rc, 0, out)
+        self.assertIn("warning", out)
+
     def test_status_and_list(self):
         gs.acquire(self.cfg, 2, "lane-a", pid=0)
         rc, out, _ = self.cli("status")
         self.assertEqual(rc, 0)
         self.assertIn("your own game", out)
         self.assertIn("lane-a", out)
+        self.assertIn("matches D2RLoader-s2.exe, D2RLoader-s2-*.exe, D2RLoader.exe, D2R.exe", out)
         rc, out, _ = self.cli("list")
         rows = [ln.split("\t") for ln in out.splitlines()]
         self.assertEqual([r[:2] for r in rows], [["1", "own"], ["2", "locked"], ["3", "free"]])
@@ -482,12 +830,48 @@ class StatusAndCliTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         rc, _, _ = self.cli("unlock", "2")  # no owner, no force
         self.assertEqual(rc, 1)
-        rc, _, _ = self.cli("unlock", "2", "lane-a")
+        rc, _, _ = self.cli("unlock", "2", "lane-a", env={"MODKIT_RUN": "lane-a"})
         self.assertEqual(rc, 0)
         self.assertIsNone(gs.lock_info(self.cfg, 2))
         self.cli("lock", "3", "lane-a")
         rc, _, _ = self.cli("unlock", "3", "--force")
         self.assertEqual(rc, 0)
+
+    def write_lock(self, n, owner, pid, when):
+        gs.acquire(self.cfg, n, owner, pid=pid)
+        Path(self.cfg.lock_path(n), "owner.txt").write_text(gs.format_owner(owner, pid, when), encoding="utf-8")
+
+    def test_status_shows_lock_age(self):
+        now = datetime.datetime.now()
+        self.write_lock(2, "lane-a", 0, now - datetime.timedelta(minutes=6, seconds=10))
+        self.write_lock(3, "lane-b", 0, now - datetime.timedelta(days=1, hours=3, minutes=5))
+        _, out, _ = self.cli("status")
+        self.assertIn("(held 6 min)", out)
+        self.assertIn("(held 1 d 3 h)", out)
+        self.assertEqual(gs.format_age(datetime.timedelta(seconds=20)), "<1 min")
+        self.assertEqual(gs.format_age(datetime.timedelta(minutes=135)), "2 h 15 min")
+
+    def test_unlock_refuses_young_lock_of_another_caller(self):
+        self.write_lock(2, "lane-a", 0, datetime.datetime.now() - datetime.timedelta(minutes=5))
+        rc, out, _ = self.cli("unlock", "2", "lane-a", env={"MODKIT_RUN": "orchestrator"})
+        self.assertEqual(rc, 1)
+        self.assertIn("5 min", out)
+        self.assertIn("lane-a", out)
+        self.assertIsNotNone(gs.lock_info(self.cfg, 2))
+        rc, _, _ = self.cli("unlock", "2", "lane-a", "--force", env={"MODKIT_RUN": "orchestrator"})
+        self.assertEqual(rc, 0)
+        self.assertIsNone(gs.lock_info(self.cfg, 2))
+
+    def test_unlock_old_dead_lock_passes_but_live_owner_refused(self):
+        old = datetime.datetime.now() - datetime.timedelta(hours=2)
+        self.write_lock(2, "lane-a", 0, old)
+        rc, _, _ = self.cli("unlock", "2", "lane-a", env={"MODKIT_RUN": "orchestrator"})
+        self.assertEqual(rc, 0)
+        self.write_lock(2, "lane-a", 4242, old)
+        info = gs.lock_info(self.cfg, 2)
+        self.assertIn("4242", gs.unlock_refusal(info, "other", alive=alive))
+        self.assertIsNone(gs.unlock_refusal(info, "other", alive=dead))
+        self.assertIsNone(gs.unlock_refusal(info, "lane-a", alive=alive))  # the owner frees its own lock
 
     def test_slot_one_exit_code_is_2(self):
         for cmd in (("lock", "1", "lane-a"), ("unlock", "1", "lane-a"), ("setup", "1")):

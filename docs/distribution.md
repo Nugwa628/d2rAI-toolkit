@@ -6,7 +6,7 @@ compares them and shows the designs that work.
 
 Contents: [The options](#the-options) · [Comparison](#comparison) · [Self-hosted + CDN + downloader](#self-hosted--cdn--downloader) ·
 [GitHub Releases](#github-releases) · [Nexus Mods](#nexus-mods) · [Combinations](#combinations) ·
-[Choosing](#choosing) · [Sources](#sources)
+[Play modes and policy](#play-modes-and-policy) · [Choosing](#choosing) · [Sources](#sources)
 
 ## The options
 
@@ -57,7 +57,9 @@ To serve the 7z from GitHub instead, upload it as a release asset (the GitHub we
 dist/MyMod-<version>.7z`).
 
 - GitHub's limits: each release file must be under 2 GiB, up to 1000 files per release, and GitHub states no limit on
-  total size or bandwidth.
+  total size or bandwidth. A mod too big for one file, or too big to upload whole every update, can use
+  [content-addressed packs](release.md#content-addressed-packs-schema-4): each update uploads only the packs whose files
+  changed and reuses the rest from earlier releases.
 - A program can read the latest version without a key:
   `GET https://api.github.com/repos/<owner>/<repo>/releases/latest` (unauthenticated calls are rate-limited per IP).
 - **Pros:** free, fast, permanent links, works with a public source repo.
@@ -235,6 +237,42 @@ The full pipeline stays the main source ([release.md](./release.md)), and every 
 
 GitHub Releases mixes in the same way: attach the 7z to the release page as a free mirror.
 
+## Play modes and policy
+
+What Blizzard and the community say about where a mod can be played. Facts and the sources' own wording only: this is
+not legal advice, and none of it was tested in a client. Checked 2026-11-06. Official statements mark a support
+boundary of their date, not a promise.
+
+| Mode | What the sources say |
+|---|---|
+| Offline single player | **Explicit Blizzard support for a bounded modding surface.** Blizzard says specific files can be modified (skill and item values), and patches 2.4 and 2.5 address offline single-player mods and widen data customization. That does not mean every mechanic is possible |
+| Battle.net with a mod | **No supported route.** Blizzard removed TCP/IP from the final game. None of the official sources reviewed gives mod authors custom Battle.net gameplay, realm hosting or private ladders: treat those as unavailable |
+| Multiplayer through a community loader | **A documented community capability, not Blizzard support.** D2RLoader documents TCP/IP multiplayer with compatible mods and local offline characters. Peers need matching loader versions, mods, plugins and game data; the check does not make different mods compatible. A community launcher documents the same loader on Windows only; console feasibility is not established |
+| A league as agreed rules or a fresh start | Possible by agreement, because local saves exist. It gives no enforced resets, verified results, cheat resistance or trusted economy |
+| A league as managed characters | Community precedent exists: a launcher documents ladder schedules and server-stored ladder characters in a separate save folder, with a signed package and a save plugin. It is a documented system, not a tested guarantee of fairness or durability, and not Blizzard's service. Blizzard's own ladder is a separate seasonal feature (fresh characters, end-of-season conversion) |
+
+Constraints that follow:
+
+- **Offline needs the internet now and then.** The launch guide requires occasional access for updates and
+  authentication and gives no interval: do not promise "never needs a connection".
+- **Updates and saves.** Patch 2.4 warns of mod compatibility changes. **Patch 2.5 warns that certain modded save-data
+  changes can corrupt old saves during migration** and recommends backups. Back up before a game patch, and see
+  [saves.md](../knowledge/saves.md) for what a loader update does to extended saves.
+- **Technical existence is not authorization.** Blizzard's EULA text prohibits unauthorized connections, including
+  server emulation and connections using tools it has not expressly authorized. The full page could not be
+  retrieved in the review (HTTP 403), so this is a narrow policy flag, not a license analysis and not a finding about
+  any named project. No explicit Blizzard authorization for the multiplayer or ladder tools was found. Check
+  distribution rights for game assets, modified executables and any online service against the real package and the
+  current terms before committing to one.
+- **Who decides what.** Offline data modding has the clearest official basis. "Impossible" overstates the evidence for
+  community multiplayer, and "officially supported" overstates it too. Decide the player experience and the guarantees
+  you need before choosing a mode.
+
+Sources (accessed 2026-11-06): Blizzard community team post on TCP/IP (2021-09-07); patch 2.4 notes, "Modding Update"
+(2022-04-14); patch 2.5 / ladder season two article, "Modding" and "Save Data Changes"; the September 2021 launch guide
+(saves, offline authentication); D2RLoader's TCP/IP page (https://d2rloader.net/tcp-ip.html); a community launcher's README; Blizzard's EULA,
+"Unauthorized Connections".
+
 ## Choosing
 
 | You are... | Pick |
@@ -244,7 +282,7 @@ GitHub Releases mixes in the same way: attach the 7z to the release page as a fr
 | Keen on Nexus's audience but not on running a server | **Nexus + version check** (b) |
 | Unable to afford hosting, but wanting fast downloads | **GitHub Releases**, linked from a Nexus page |
 
-Whatever you pick, ask the owner before the first public upload ([d2r-release skill](../.claude/skills/d2r-release/SKILL.md)):
+Whatever you pick, ask the owner before the first public upload ([d2r-release skill](../.agents/skills/d2r-release/SKILL.md)):
 publishing is outward-facing and hard to undo.
 
 ## Sources

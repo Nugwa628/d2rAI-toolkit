@@ -1,0 +1,5 @@
+{"meshes": [
+ {"image": "concept/front.png", "out": "image3d/body.glb", "box": [60, 0, 820, 1024], "seed": 42, "quality": "high"},
+ {"image": "closeups/head.png", "out": "image3d/head.glb", "box": [60, 0, 964, 1024], "seed": 42, "quality": "high"},
+ {"image": "closeups/claw.png", "out": "image3d/claw.glb", "box": [200, 0, 830, 1024], "seed": 42, "quality": "high"}
+]}

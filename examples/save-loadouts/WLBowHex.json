@@ -1,0 +1,266 @@
+{
+ "description": "Eldritch Bow Hex",
+ "class": "Warlock",
+ "name": "WLBowHex",
+ "level": 99,
+ "open_hell": true,
+ "stats": {
+  "strength": 134,
+  "dexterity": 167,
+  "vitality": 244,
+  "energy": 25
+ },
+ "skills": {
+  "Levitate": 11,
+  "Eldritch Blast": 20,
+  "Hex Bane": 20,
+  "Hex Siphon": 1,
+  "Psychic Ward": 1,
+  "Echoing Strike": 1,
+  "Hex Purge": 20,
+  "Blade Warp": 1,
+  "Cleave": 1,
+  "Mirrored Blades": 1,
+  "Sigil Lethargy": 20,
+  "Sigil Rancor": 1
+ },
+ "items": [
+  {
+   "unique": "Windforce",
+   "slot": "right_hand"
+  },
+  {
+   "unique": "Balefire",
+   "slot": "left_hand"
+  },
+  {
+   "unique": "Kira's Guardian",
+   "slot": "head"
+  },
+  {
+   "runeword": "Chains of Honor",
+   "base": "Dusk Shroud",
+   "slot": "torso"
+  },
+  {
+   "unique": "Mara's Kaleidoscope",
+   "slot": "neck"
+  },
+  {
+   "unique": "Magefist",
+   "slot": "gloves"
+  },
+  {
+   "unique": "Gorerider",
+   "slot": "feet"
+  },
+  {
+   "unique": "Arachnid Mesh",
+   "slot": "belt"
+  },
+  {
+   "unique": "Bul Katho's Wedding Band",
+   "slot": "right_ring"
+  },
+  {
+   "unique": "The Stone of Jordan",
+   "slot": "left_ring"
+  },
+  {
+   "unique": "Hellfire Torch",
+   "at": [
+    9,
+    4
+   ]
+  },
+  {
+   "unique": "Annihilus",
+   "at": [
+    9,
+    6
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    0,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    1,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    2,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    3,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    4,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    5,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    6,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    7,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Sullied",
+   "at": [
+    8,
+    4
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    0,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    1,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    2,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    3,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    4,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    5,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    6,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    7,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    8,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    9,
+    7
+   ]
+  }
+ ]
+}

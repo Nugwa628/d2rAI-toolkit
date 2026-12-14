@@ -5,30 +5,30 @@ particle effects (`.particles`, PopcornFX). One implementation, three front door
 
 | Door | Where | Used by |
 |-|-|-|
-| `hdkit.fx.api` | `hdkit/fx/api.py`: plain Python, JSON in, JSON out, no `mcp` import | tests, scripts, the other two |
-| MCP tools `fx_*` | `hdkit/view/mcp_server.py` (stdio: `python -m hdkit.view.mcp_server`, or `mcp/hdkit_view_server.py`; mcp/README.md) | Claude and other agents |
-| JSON endpoints | `hdkit/view/webserve.py` (`serve-web --fx`, 127.0.0.1 only) | the web editor |
+| `assetkit.fx.api` | `assetkit/fx/api.py`: plain Python, JSON in, JSON out, no `mcp` import | tests, scripts, the other two |
+| MCP tools `fx_*` | `assetkit/view/mcp_server.py` (stdio: `python -m assetkit.view.mcp_server`, or `mcp/assetkit_view_server.py`; mcp/README.md) | Claude and other agents |
+| JSON endpoints | `assetkit/view/webserve.py` (`serve-web --fx`, 127.0.0.1 only) | the web editor |
 
 Each tool is `api.<name without fx_>` (`fx_edit` -> `api.edit`) and `api.call(name, **args)` is the dispatcher that
 turns an exception into the error shape below. The tools exist before every lane has landed: a part whose lane is not
 merged answers `not_implemented` with `error.needs` naming the lane, and starts working when that lane's module exists
-(`hdkit.fx.graph`/`pfile` = lane format, `sim` = lane vm, `render` = lane render, `context` = lane context, `lang` = lane
-lang, `coverage` = lane survey). Until then the tools run on `hdkit.formats.hd_particles` and `hdkit.fx.cbvm`.
+(`assetkit.fx.graph`/`pfile` = lane format, `sim` = lane vm, `render` = lane render, `context` = lane context, `lang` = lane
+lang, `coverage` = lane survey). Until then the tools run on `assetkit.formats.hd_particles` and `assetkit.fx.cbvm`.
 
 ## Conventions
 
 - **Paths.** `path` is any of: a logical game path (`hd/vfx/particles/...particles`, with or without a leading `data/`,
   any case, resolved over `roots`, first root wins); a file on disk; or an edit session folder (see Sessions). Answers
   carry both: `path` (logical, when known) and `file` (on disk). Files are always paths, never bytes; one PNG of at most
-  `HDKIT_MCP_INLINE_KB` (256) KiB is also attached inline by `fx_render` over MCP.
-- **Roots.** `roots`: `["name=folder", ...]`, first wins; default `HDKIT_VIEW_ROOTS` (os.pathsep separated). Example:
+  `ASSETKIT_MCP_INLINE_KB` (256) KiB is also attached inline by `fx_render` over MCP.
+- **Roots.** `roots`: `["name=folder", ...]`, first wins; default `ASSETKIT_VIEW_ROOTS` (os.pathsep separated). Example:
   `d2r=~/d2r-extract/data` (a folder that holds `hd/...`).
 - **Output folder.** `out` of each tool; default `<root>/<tool>/<name>_<hash of the arguments>` with
-  `<root>` = `$HDKIT_FX_OUT`, else `$HDKIT_VIEW_OUT`, else `./hdview-out`; edit sessions use
+  `<root>` = `$ASSETKIT_FX_OUT`, else `$ASSETKIT_VIEW_OUT`, else `./hdview-out`; edit sessions use
   `<root>/edit/<name>_<hash of the source path>` so the same effect always lands in the same working copy.
 - **Answers.** `{"ok": true, ...}`. Errors: `{"ok": false, "error": {"code", "message", ...}}` with `code` one of
   `bad_args`, `not_found`, `parse_error`, `edit_failed` (`op_index` says which op; nothing was changed),
-  `validation_failed`, `not_implemented` (`needs`: `"lane format"`), `refused` (GPU gate: see `fx_render`). Over MCP the
+  `validation_failed`, `not_implemented` (`needs`: `"lane format"`). Over MCP the
   same dict is the tool result (never a transport error), so an agent can read `code` and `needs`.
 - **Script ids.** A script is a `CCompilerBlobCache` object, named by its object number **as the listing prints it
   (1-based, `; ... object 42`)**; `fx_inspect` and `fx_script_read` list them.
@@ -216,7 +216,7 @@ effect scaffold (needs lane format). The result is a session whose version 0 is 
 ## fx_script_read and fx_script_write
 
 Without `script`, `fx_script_read` lists the scripts (as `fx_inspect` does, plus the first lines). With `script` it
-returns the text: `language` `cbvm` (the `hdkit.fx.cbvm` listing: header directives, constants, instructions with
+returns the text: `language` `cbvm` (the `assetkit.fx.cbvm` listing: header directives, constants, instructions with
 notes) or `hfx` (decompiled readable source of lane lang; needs it). `fx_script_write` replaces one script from text
 (`language` `auto` = `hfx` when the text has no `.backend` directive and lane lang is present, else `cbvm`), writes a new
 version of the working copy and returns the new instruction count; the text is parsed and checked before anything is
@@ -251,9 +251,7 @@ Example: read script 14, change the constant in line `.const 3 f 0.5 ...` to `0.
 ## fx_render: still, clip, in context
 
 Draws the working copy (or any effect) with the simulator and renderer: `sim.Sim` steps the effect, `render.FxRenderer`
-draws it into the viewer's pass. GPU: the call passes `hdkit.gpugate` first and answers `{"ok": false, "refused": true,
-"why": ..., "gate": {...}}` while a game-slot run holds its lock or the GPU/CPU is busy (`wait_s` waits that long). A still
-is drawn at the first simulation frame (steps of 1/25 s, or 1/`fps` of a clip) at or after `t`. Needs lanes format, vm and
+draws it into the viewer's pass. A still is drawn at the first simulation frame (steps of 1/25 s, or 1/`fps` of a clip) at or after `t`. Needs lanes format, vm and
 render (`not_implemented` until they land); the context lane has landed.
 
 - `t`: seconds for a still. `clip`: `{"t0": 0, "t1": 3, "fps": 25}` for an animation; `format` `png` (a still, or the frames
@@ -285,7 +283,7 @@ render (`not_implemented` until they land); the context lane has landed.
   "format": {"enum": ["png", "gif", "apng", "mp4"], "default": "png"},
   "seed": {"type": "integer", "default": 0}, "attrs": {"type": ["object", "null"]},
   "bg": {"type": "string", "default": "#101014"}, "out": {"type": ["string", "null"], "default": null},
-  "roots": {"type": ["array", "null"], "items": {"type": "string"}}, "wait_s": {"type": "number", "default": 0}}}
+  "roots": {"type": ["array", "null"], "items": {"type": "string"}}}}
 ```
 ```json output
 {"type": "object", "required": ["ok"], "properties": {"ok": {"type": "boolean"},
@@ -293,8 +291,7 @@ render (`not_implemented` until they land); the context lane has landed.
   "format": {"type": "string"}, "frames": {"type": "integer"}, "size": {"type": "array", "items": {"type": "integer"}},
   "t": {"type": "array", "items": {"type": "number"}, "description": "times drawn"},
   "camera": {"type": "object"}, "context": {"type": ["object", "null"]},
-  "stats": {"type": "object", "description": "particles per layer, stub_calls from the simulator"},
-  "refused": {"type": "boolean"}, "why": {"type": "string"}}}
+  "stats": {"type": "object", "description": "particles per layer, stub_calls from the simulator"}}}
 ```
 Example: `fx_render(path=<session out>, clip={"t0": 0, "t1": 4, "fps": 25}, format="gif", size="480x360",
 context={"kind": "bone", "unit": "hd/character/enemy/mephisto.json", "bone": "root"})`.
@@ -347,7 +344,7 @@ missing things.
 
 ## fx_fired_by: what fires an effect (lane r3-bind3)
 
-The reverse binding index of `fx/firedby.py` (built once: `python -m hdkit.fx.firedby build <data folder with hd/ and
+The reverse binding index of `fx/firedby.py` (built once: `python -m assetkit.fx.firedby build <data folder with hd/ and
 global/excel/> --corpus <root> --exe <exe> --out <dir>`; the tool reads `index` or env `HDFX_FIRED_BY`). `path`: a logical
 path, a file below a root or a bare file name. `status`: `bound` (named by a definition the game loads), `exe` (a path string
 in the executable), `orphan` (named only by definitions nothing loads), `manifest` (only in `dependencies` preload lists),
@@ -396,7 +393,7 @@ draw untinted), the state names, and for `path` the renderers that use them. Cho
 
 ## Seams: what the other lanes provide (and what this API assumes)
 
-`hdkit.fx.api.lane(name)` imports `hdkit.fx.<name>` when it exists. Until then the tool says `not_implemented` +
+`assetkit.fx.api.lane(name)` imports `assetkit.fx.<name>` when it exists. Until then the tool says `not_implemented` +
 `needs`; nothing else changes. What the api calls, so a lane can check its module against it:
 
 | Module (lane) | Used by | Assumed interface |
@@ -413,7 +410,7 @@ Script ids are 1-based object numbers; `hd_cbvm.Script.obj` is 0-based (the api 
 
 ## JSON endpoints for the web editor
 
-`python -m hdkit.view serve-web [<bundle>] --fx [--fx-out <folder>] [--fx-roots name=folder ...]` adds, on the same
+`python -m assetkit.view serve-web [<bundle>] --fx [--fx-out <folder>] [--fx-roots name=folder ...]` adds, on the same
 127.0.0.1-only server (without `--fx` they answer 403; `<bundle>` is optional with `--fx`):
 
 | Request | Answer |
@@ -424,10 +421,9 @@ Script ids are 1-based object numbers; `hd_cbvm.Script.obj` is 0-based (the api 
 
 JSON answers never carry NaN or Infinity (they become `null`: real turbulence samplers hold NaN words). Safety: the server binds 127.0.0.1; a request is refused (403) when its `Host` is not `127.0.0.1`/`localhost` (DNS
 rebinding) or its `Origin` header names another origin; `roots` and `mod_dir` are the caller's arguments, so run the
-server only on a machine you trust. Tools run one at a time (one lock, like the MCP server). The GPU tools use the same
-gate and answer `refused` the same way.
+server only on a machine you trust. Tools run one at a time (one lock, like the MCP server).
 
 ## Environment
 
-`HDKIT_VIEW_ROOTS` default roots; `HDKIT_FX_OUT` / `HDKIT_VIEW_OUT` output folder; `HDKIT_MCP_INLINE_KB` inline PNG limit.
+`ASSETKIT_VIEW_ROOTS` default roots; `ASSETKIT_FX_OUT` / `ASSETKIT_VIEW_OUT` output folder; `ASSETKIT_MCP_INLINE_KB` inline PNG limit.
 Tests: `tests/test_hdfx_api.py` (synthetic files; the stdio end-to-end check runs when the `mcp` package is present).

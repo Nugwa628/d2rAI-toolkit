@@ -10,7 +10,7 @@ text chunks of PNG images, and on the commit messages and author fields of the c
    term itself is never printed, so logs and CI output cannot leak it.
 2. Generic checks that every project benefits from: e-mail addresses (except noreply and example.* ones),
    IPv4 addresses, Windows user paths (C:\\Users\\<name>), home directories, private keys and access tokens,
-   and PNG text/EXIF metadata.
+   PNG text/EXIF metadata, and PNGs of screenshot size (600x360 or more; real art goes in check_public.allow).
 
 If no terms file exists the generic checks still run, and the report says so.
 
@@ -19,9 +19,11 @@ allow-listed: rewrite the text instead.
 
 Exit status: 0 clean, 1 hits found, 2 usage error.
 
-    python tools/check_public.py                 scan the whole tracked tree and the branch history
+    python tools/check_public.py                 scan the whole tracked tree and the commits not yet on origin's default branch
+    python tools/check_public.py --history       also scan every older commit (author/committer e-mails, messages)
     python tools/check_public.py --staged        scan only what is staged (used by the pre-commit hook)
     python tools/check_public.py --message-file F  scan one commit message (used by the commit-msg hook)
+    python tools/check_public.py --portability   also flag machine-specific drive paths (C:\tools, D:/x) in scripts and config
     python tools/check_public.py --commits='A..B'  scan only these commits' authors and messages (git log
                                                    revisions; used by the pre-push hook)
     python tools/check_public.py --strip-png     remove text/EXIF chunks from tracked PNG files, in place
@@ -47,6 +49,7 @@ ALLOW_NAME = "check_public.allow"
 
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 PNG_TEXT_CHUNKS = (b"tEXt", b"zTXt", b"iTXt", b"eXIf")
+SCREENSHOT_MIN = (600, 360)    # width, height at or above which a PNG counts as a screenshot
 MAX_ZIP_DEPTH = 2
 MAX_ZIP_MEMBER = 64 * 1024 * 1024
 
@@ -91,7 +94,9 @@ def load_terms(path: Path) -> list[str] | None:
 _PLACEHOLDER_USERS = {"public", "default", "all users", "user", "username", "you", "yourname", "your-name",
                       "name", "me", "<user>", "%username%", "$user", "{user}", "example", "foo", "someone"}
 
-EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+)")
+# The "@domain" part is optional so a run with no address is consumed once; requiring it retries from every character
+# of the run, which takes hours on the letter runs in binary art (#302).
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+(?:@([A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)+))?")
 IPV4_RE = re.compile(r"(?<![\d.])((?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3})(?![\d]|\.\d)")
 WINPATH_RE = re.compile(r"\b[A-Za-z]:[\\/]+Users[\\/]+([^\\/\s\"'<>|*?:]+)", re.IGNORECASE)
 HOMEPATH_RE = re.compile(r"(?<![\w.~-])/(?:home|Users)/([A-Za-z0-9._-]+)")
@@ -125,7 +130,7 @@ def generic_line_hits(text: str, binary: bool = False) -> list[tuple[str, str, s
     out: list[tuple[str, str, str]] = []
     for m in EMAIL_RE.finditer(text):
         domain = m.group(1)
-        if "noreply" in m.group(0).lower() or _is_example_domain(domain):
+        if domain is None or "noreply" in m.group(0).lower() or _is_example_domain(domain):
             continue
         # "name@2x.png"-style file names and decorators are not addresses
         if re.search(r"\.(png|jpe?g|gif|webp|svg|css|js|json|txt|md)$", domain, re.IGNORECASE):
@@ -147,6 +152,30 @@ def generic_line_hits(text: str, binary: bool = False) -> list[tuple[str, str, s
         if m:
             out.append(("secret", f"possible {label} ({m.group(0)[:6]}...)", m.group(0)))
     return out
+
+
+# Opt-in portability check (--portability): fixed drive-root paths in files that run or configure something. Docs
+# (.md, .txt, .rst) are exempt so documented examples stay legal; a line may carry `portability: ok (<reason>)`, and the
+# allow file takes the rest. Placeholders (<x>, %X%, $X, {x}) and URLs ("https://") never match.
+PORTABILITY_EXTS = {".py", ".ps1", ".psm1", ".sh", ".bat", ".cmd", ".toml", ".json", ".yml", ".yaml", ".cmake",
+                    ".ini", ".cfg", ".cpp", ".h"}
+# Drive letter + single or escaped-double backslash or slash; "C:" + a string escape (n, t, r) is not a path.
+DRIVEPATH_RE = re.compile(r"(?<![\w/:.\\-])[A-Za-z]:(?:\\\\|\\(?![nrt]\b)|/)(?![\\/])[^\s\"'<>|*?:{}$%]+")
+PORTABILITY_OK = re.compile(r"portability: ok \(\S[^)]*\)")   # the reason in brackets is required
+
+
+def portability_hits(text: str, path: str) -> list[tuple[str, str, str]]:
+    name = Path(path).name
+    if (Path(path).suffix.lower() not in PORTABILITY_EXTS and name != "CMakeLists.txt" and not name.endswith(".txt.in")) or PORTABILITY_OK.search(text):
+        return []
+    out = []
+    for m in DRIVEPATH_RE.finditer(text):
+        w = WINPATH_RE.match(text, m.start())   # a real-looking drive:/Users/<name> is already a user-path hit
+        if w and w.group(1).lower() not in _PLACEHOLDER_USERS and not w.group(1).startswith(("<", "%", "$", "{")):
+            continue
+        out.append(("machine-path", "fixed drive path (use a config value, env var or relative path)", m.group(0)))
+    return out
+
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -185,7 +214,8 @@ class Allow:
 
 
 class Scanner:
-    def __init__(self, terms: list[str] | None, allow: Allow):
+    def __init__(self, terms: list[str] | None, allow: Allow, portability: bool = False):
+        self.portability = portability
         self.terms = terms or []
         self.allow = allow
         self.hits: list[Hit] = []
@@ -214,7 +244,8 @@ class Scanner:
             label = line_label(n) if line_label else str(n)
             for idx in self.term_hits_in(line.lower()):
                 self._add(Hit(where, label, "private-term", f"private term #{idx}"))
-            for kind, detail, matched in generic_line_hits(line, binary):
+            extra = portability_hits(line, allow_path or where) if self.portability and not binary else []
+            for kind, detail, matched in generic_line_hits(line, binary) + extra:
                 if not self.allow.allows(allow_path or where, matched, line):
                     self._add(Hit(where, label, kind, detail))
 
@@ -253,6 +284,11 @@ class Scanner:
             self.scan_zip(path, data, depth, where)
 
     def scan_png(self, path: str, data: bytes, where: str) -> None:
+        # Mod art is item/icon sized (<= 336 px); game screenshots are window sized. shortcut: PNG only, add JPEG if one slips through.
+        w, h = struct.unpack(">II", data[16:24]) if len(data) >= 24 and data[12:16] == b"IHDR" else (0, 0)
+        if w >= SCREENSHOT_MIN[0] and h >= SCREENSHOT_MIN[1] and not self.allow.allows(path, "screenshot", "screenshot"):
+            self._add(Hit(where, "IHDR", "screenshot", f"{w}x{h} image looks like a game screenshot: never commit or push "
+                          "one (any branch); keep it in the run folder and report it in words"))
         for name, payload in png_text_chunks(data):
             tag = name.decode("ascii", "replace")
             if not self.allow.allows(path, tag, tag):
@@ -389,10 +425,21 @@ def staged_files(root: Path) -> list[str]:
     return [p for p in raw.decode("utf-8", errors="surrogateescape").split("\0") if p]
 
 
-def commits(root: Path, limit: int | None = None, revs: list[str] | None = None):
-    """(sha, {author, committer, message}) for every commit reachable from HEAD, or from the given git log revisions."""
+def default_base(root: Path) -> str | None:
+    """The published branch (origin/HEAD, origin/main or origin/master), if the repo has one."""
+    for ref in ("origin/HEAD", "origin/main", "origin/master"):
+        if git(root, "rev-parse", "--verify", "--quiet", f"refs/remotes/{ref}", check=False).strip():
+            return f"refs/remotes/{ref}"
+    return None
+
+
+def commits(root: Path, limit: int | None = None, base: str | None = None, revs: list[str] | None = None):
+    """(sha, {author, committer, message}) for every commit reachable from HEAD (minus those reachable from base),
+    or from the given git log revisions."""
     fmt = "%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e"
     args = ["log", f"--format={fmt}"]
+    if base:
+        args += ["HEAD", f"^{base}"]
     if limit:
         args.append(f"-n{limit}")
     args += [*(revs or []), "--"]
@@ -450,13 +497,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--root", default=".", help="repository to scan (default: current directory)")
     ap.add_argument("--staged", action="store_true", help="scan staged content only, no history")
     ap.add_argument("--no-history", action="store_true", help="do not scan commit messages and author fields")
+    ap.add_argument("--history", action="store_true",
+                    help="scan every commit; by default only commits not on origin's default branch (all, if there is none)")
     ap.add_argument("--message-file", help="scan this commit message file only (commit-msg hook)")
     ap.add_argument("--commits", metavar="REVS",
                     help="scan only the authors, committers and messages of these commits: git log revisions in one "
                          "string, e.g. --commits='A..B C --not --remotes=origin' (pre-push hook)")
     ap.add_argument("--strip-png", action="store_true", help="strip text/EXIF chunks from tracked PNG files, then exit")
+    ap.add_argument("--portability", action="store_true",
+                    help="also flag fixed drive paths (X:/dir) in scripts and config files (docs exempt)")
     ap.add_argument("--quiet", action="store_true", help="print hits only")
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):   # a long report must not die on console encoding
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
 
     tpath = terms_path(args.terms)
     terms = load_terms(tpath)
@@ -486,7 +540,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     allow = Allow.load(Path(args.allow) if args.allow else root / ALLOW_NAME)
-    sc = Scanner(terms, allow)
+    sc = Scanner(terms, allow, args.portability)
     if args.commits:
         ncommits = 0
         try:
@@ -500,7 +554,7 @@ def main(argv: list[str] | None = None) -> int:
     nfiles = scan_tree(sc, root, args.staged)
     ncommits = 0
     if not args.staged and not args.no_history:
-        for sha, fields in commits(root):
+        for sha, fields in commits(root, base=None if args.history else default_base(root)):
             sc.scan_commit(sha, fields)
             ncommits += 1
     what = f"{nfiles} file(s)" + (f" and {ncommits} commit(s)" if ncommits else "")

@@ -14,16 +14,16 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from hdkit.fx import modeltrack  # noqa: E402
-from hdkit.fx import packers as pk  # noqa: E402
-from hdkit.fx import render as fr  # noqa: E402
-from hdkit.view import fxcli  # noqa: E402
+from assetkit.fx import modeltrack  # noqa: E402
+from assetkit.fx import packers as pk  # noqa: E402
+from assetkit.fx import render as fr  # noqa: E402
+from assetkit.view import fxcli  # noqa: E402
 
 CACHE = Path((os.environ.get("HDFX_CASC_CACHE") or "/nonexistent"))
 SHRINE = {"WaterFlowNormalSpeed": 0.2, "WaterFlowIntensity": 0.5, "WaterFlowDirection": 90.0,
@@ -51,7 +51,7 @@ class Tracked(unittest.TestCase):
 
     @unittest.skipUnless((CACHE / "hd/character/enemy/wraith1.json").exists(), "casc cache copy absent")
     def test_wraith_object_effect(self):
-        from hdkit.view import scene, vfs
+        from assetkit.view import scene, vfs
         fs = vfs.Layered(vfs.parse_roots(["cache=%s" % CACHE]))
         u = scene.load_unit(fs, "data/hd/character/enemy/wraith1.json")
         self.assertIn(("entity_torso", "data/hd/vfx/particles/character/enemy/wraith1/vfx_wraith1_objectFX.particles"),
@@ -62,8 +62,8 @@ class Tracked(unittest.TestCase):
 
     @unittest.skipUnless((CACHE / "hd/character/enemy/wraith1.json").exists(), "casc cache copy absent")
     def test_wraith_sibling_upper_arm_meshes(self):
-        from hdkit.fx import rspec
-        from hdkit.view import fxbones, scene, vfs
+        from assetkit.fx import rspec
+        from assetkit.view import fxbones, scene, vfs
 
         fs = vfs.Layered(vfs.parse_roots(["cache=%s" % CACHE]))
         unit_path = "data/hd/character/enemy/wraith1.json"
@@ -94,7 +94,7 @@ class Flow(unittest.TestCase):
 
 class Preroll(unittest.TestCase):
     def test_mana_shrine_uses_authored_power_after_switch(self):
-        from hdkit.view.fxplace import advance
+        from assetkit.view.fxplace import advance
 
         path = (CACHE / "hd/vfx/particles/objects/shrines_healthmana/mana_shrine_caves_act_1"
                 / "vfx_mana_shrine_caves_act_1.particles")

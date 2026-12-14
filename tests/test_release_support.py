@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import shutil
+import stat
 import sys
 import tempfile
 import threading
@@ -32,6 +33,33 @@ needs_7z = unittest.skipUnless(SEVEN, "no 7-Zip on this machine")
 
 BASE_FILES = {"global/excel/armor.txt": b"armor table\n", "global/excel/weapons.txt": b"weapons table\n",
               "global/excel/copy-of-weapons.txt": b"weapons table\n"}  # same bytes twice: one object
+
+
+def dir_link(test: unittest.TestCase, target: Path, link: Path) -> None:
+    """A folder link (a junction on Windows, a symlink elsewhere), removed alone before the temp folder goes."""
+    try:
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(target), str(link))
+        else:
+            os.symlink(target, link, target_is_directory=True)
+    except OSError as e:
+        test.skipTest(f"cannot make a folder link here: {e}")
+    test.addCleanup(os.rmdir if os.name == "nt" else os.unlink, link)
+
+
+def snapshot(root: Path) -> list:
+    """(path, mtime_ns, sha256) of root and everything under it, not going through folder links (rglob follows
+    junctions on Windows)."""
+    rows, todo = [], [Path(root)]
+    while todo:
+        p = todo.pop()
+        st = p.lstat()
+        rows.append((p.relative_to(root).as_posix(), st.st_mtime_ns,
+                     hashlib.sha256(p.read_bytes()).hexdigest() if stat.S_ISREG(st.st_mode) else None))
+        if stat.S_ISDIR(st.st_mode) and not p.is_junction():
+            todo += p.iterdir()
+    return sorted(rows)
 
 
 def tree(root: Path) -> dict:
@@ -83,7 +111,7 @@ class ReleaseBase(unittest.TestCase):
         seven = out / pr.archive_name(self.cfg, version, complete)
         pr.write_7z(mod, seven, self.seven)
         man = pr.manifest(self.cfg, version, pr.file_list(mod), seven, complete, pr.empty_dirs(mod))
-        (out / "release-manifest.json").write_text(json.dumps(man, indent=1) + "\n", encoding="utf-8")
+        (out / "downloader-manifest.json").write_text(json.dumps(man, indent=1) + "\n", encoding="utf-8")
         (out / f"RELEASE_NOTES-{version}.md").write_bytes(f"notes {version}\n".encode())
         shutil.rmtree(out / "stage")
         return out

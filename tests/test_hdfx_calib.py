@@ -1,4 +1,4 @@
-"""hdkit.fx.calib: RenderDoc layer env, qrenderdoc settings, capture decoding, viewer-vs-game compare (no game files,
+"""assetkit.fx.calib: RenderDoc layer env, qrenderdoc settings, capture decoding, viewer-vs-game compare (no game files,
 no RenderDoc, no GPU)."""
 import json
 import struct
@@ -8,14 +8,14 @@ import unittest
 from pathlib import Path
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from hdkit.fx.calib import compare, draws, rdoc  # noqa: E402
+from assetkit.fx.calib import compare, draws, rdoc  # noqa: E402
 
 
 def fake_release(root: Path) -> Path:
@@ -89,13 +89,13 @@ class DrawsTest(unittest.TestCase):
                     "stages": {"Pixel": {"cbuffers": [{"index": 0, "file": "p_cb0.bin", "bytes": 32}]}}}
             (dd / "draw.json").write_text(json.dumps(info))
             res = draws.decode_dir(Path(t))
-            z = np.load(dd / "draw.npz")
-            self.assertEqual(z["idx"].tolist(), [1, 2, 3, 3, 2, 4])
-            self.assertEqual(z["v_POSITION"].shape, (5, 2))
-            self.assertEqual(z["i_TEXCOORD1"][:, 3].tolist(), [0, 1, 2])
-            self.assertEqual(z["p_cb0_f32"].shape, (2, 4))
-            self.assertEqual(res["7"]["cbuffers"]["p_cb0"]["rows"][1], [4, 5, 6, 7])
-            self.assertAlmostEqual(float(z["push_f32"][0]), 0.5)
+            with np.load(dd / "draw.npz") as z:
+                self.assertEqual(z["idx"].tolist(), [1, 2, 3, 3, 2, 4])
+                self.assertEqual(z["v_POSITION"].shape, (5, 2))
+                self.assertEqual(z["i_TEXCOORD1"][:, 3].tolist(), [0, 1, 2])
+                self.assertEqual(z["p_cb0_f32"].shape, (2, 4))
+                self.assertEqual(res["7"]["cbuffers"]["p_cb0"]["rows"][1], [4, 5, 6, 7])
+                self.assertAlmostEqual(float(z["push_f32"][0]), 0.5)
 
 
 class CompareTest(unittest.TestCase):

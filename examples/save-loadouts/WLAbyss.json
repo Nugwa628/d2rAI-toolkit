@@ -1,0 +1,270 @@
+{
+ "description": "Chaos Abyss",
+ "class": "Warlock",
+ "name": "WLAbyss",
+ "level": 99,
+ "open_hell": true,
+ "stats": {
+  "strength": 82,
+  "dexterity": 35,
+  "vitality": 428,
+  "energy": 25
+ },
+ "skills": {
+  "Miasma Bolt": 20,
+  "Miasma Chains": 20,
+  "Abyss": 20,
+  "Enhanced Entropy": 20,
+  "Sigil Lethargy": 1,
+  "Sigil Rancor": 1,
+  "Sigil Death": 16
+ },
+ "items": [
+  {
+   "unique": "Suicide Branch",
+   "slot": "right_hand"
+  },
+  {
+   "unique": "Ars Dul'Mephistos",
+   "slot": "left_hand",
+   "sockets": [
+    "Um"
+   ]
+  },
+  {
+   "unique": "Griffon's Eye",
+   "slot": "head"
+  },
+  {
+   "runeword": "Chains of Honor",
+   "base": "Dusk Shroud",
+   "slot": "torso"
+  },
+  {
+   "unique": "Mara's Kaleidoscope",
+   "slot": "neck"
+  },
+  {
+   "unique": "Magefist",
+   "slot": "gloves"
+  },
+  {
+   "unique": "Silkweave",
+   "slot": "feet"
+  },
+  {
+   "unique": "Arachnid Mesh",
+   "slot": "belt"
+  },
+  {
+   "unique": "The Stone of Jordan",
+   "slot": "right_ring"
+  },
+  {
+   "unique": "Opalvein",
+   "slot": "left_ring",
+   "add": {
+    "dmg-mag": [
+     1,
+     1
+    ]
+   }
+  },
+  {
+   "unique": "Hellfire Torch",
+   "at": [
+    9,
+    4
+   ]
+  },
+  {
+   "unique": "Annihilus",
+   "at": [
+    9,
+    6
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    0,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    1,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    2,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    3,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    4,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    5,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    6,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    7,
+    4
+   ]
+  },
+  {
+   "magic": "Grand Charm",
+   "prefix": "Chaotic",
+   "at": [
+    8,
+    4
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    0,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    1,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    2,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    3,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    4,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    5,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    6,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    7,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    8,
+    7
+   ]
+  },
+  {
+   "magic": "Small Charm",
+   "prefix": "Shimmering",
+   "rolls": {
+    "res-all": 5
+   },
+   "at": [
+    9,
+    7
+   ]
+  }
+ ]
+}

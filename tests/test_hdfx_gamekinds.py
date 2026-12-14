@@ -9,14 +9,14 @@ from pathlib import Path
 from types import SimpleNamespace
 
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[0]))
-from hdkit.fx import coverage as cv, gamekinds as gk, rspec, vm  # noqa: E402
+from assetkit.fx import coverage as cv, gamekinds as gk, rspec, vm  # noqa: E402
 
 CORPUS = Path((os.environ.get("HDFX_CORPUS") or "/nonexistent"))
 VFX = CORPUS / "hd/vfx"
@@ -115,10 +115,10 @@ class Sounds(unittest.TestCase):
     @unittest.skipUnless(VFX.is_dir(), "no corpus")
     def test_rain_lightning_thunder(self):
         """rain.particles: lightning (light + sound) only when Rain Amount > 0.35 (a `rate & mask` select). The flash
-        chain starts from a scene.intersect hit, so the test uses the script's authored hit distance (hdkit.fx.collide
+        chain starts from a scene.intersect hit, so the test uses the script's authored hit distance (assetkit.fx.collide
         mode "authored"): with the game's rule (lane r3-intersect2: distance 0, length unused) this personal prototype
         never fires it, which is about collision, not the select tested here."""
-        from hdkit.fx import collide, graph, sim
+        from assetkit.fx import collide, graph, sim
         F = VFX / "personal/nfrost/enviromentprototyping/rain.particles"
         e = graph.load(str(F))
         e.data = F.read_bytes()

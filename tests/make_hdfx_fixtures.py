@@ -1,5 +1,5 @@
-"""Builds the synthetic particle files of tests/fixtures/hdfx/ (no game files): the same layout as hdkit.formats.hd_particles
-(header, class table, objects, string table) and hdkit.fx.cbvm (CCompilerBlobCache scripts), in the shapes the coverage
+"""Builds the synthetic particle files of tests/fixtures/hdfx/ (no game files): the same layout as assetkit.formats.hd_particles
+(header, class table, objects, string table) and assetkit.fx.cbvm (CCompilerBlobCache scripts), in the shapes the coverage
 survey reads. Run: python tests/make_hdfx_fixtures.py   (rewrites the folder; test_hdfx_coverage checks it is current)."""
 import struct
 import sys
@@ -7,8 +7,8 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
-from hdkit.fx import cbvm as hc  # noqa: E402
-from hdkit.formats import hd_particles as hp  # noqa: E402
+from assetkit.fx import cbvm as hc  # noqa: E402
+from assetkit.formats import hd_particles as hp  # noqa: E402
 
 FIXTURES = TOOLS / "tests" / "fixtures" / "hdfx"
 MATERIAL = "vfx/materials/{}.pkma"
@@ -16,7 +16,7 @@ ON, OFF = hp.ON, hp.OFF
 
 
 def reg(cls: str, idx: int, typ: str) -> int:
-    """A register word as hdkit.fx.cbvm reads it: type in bits 24-29, class in bits 21-22, index in the low bits."""
+    """A register word as assetkit.fx.cbvm reads it: type in bits 24-29, class in bits 21-22, index in the low bits."""
     return hc.TYPES.index(typ) << 24 | hc.CLASS.index(cls) << 21 | idx
 
 

@@ -19,17 +19,17 @@ All of these are numbers only.
 
 ## What you need
 
-- Python with `hdkit/requirements.txt`, including scikit-image and numba, and `wgpu` with a Vulkan, Metal or D3D12
+- Python with `assetkit/requirements.txt`, including scikit-image and numba, and `wgpu` with a Vulkan, Metal or D3D12
   GPU for the review sheets.
 - D2R's own files, extracted by you:
-  - `HDKIT_M3D_D2R`: the `data` folder holding `hd/character/enemy/mummy1/...` (its models, skeleton, clips and
+  - `ASSETKIT_M3D_D2R`: the `data` folder holding `hd/character/enemy/mummy1/...` (its models, skeleton, clips and
     textures) and `hd/character/enemy/mummy1.json`;
-  - `HDKIT_CLASSIC`: a folder holding `data/global/monsters/mm` and `data/global/excel`;
-  - `HDKIT_PALETTE_ROOT`: a folder holding `data/global/palette/act1/pal.dat`.
+  - `ASSETKIT_CLASSIC`: a folder holding `data/global/monsters/mm` and `data/global/excel`;
+  - `ASSETKIT_PALETTE_ROOT`: a folder holding `data/global/palette/act1/pal.dat`.
 
-  Or set the same places in `hdkit.toml` (`[mod] d2r_extract`, `[mod] classic`, `[monster3d] d2r_data`; see
-  `hdkit/hdkit.example.toml`).
-- For `--blender`: Blender 4.5 LTS (`HDKIT_M3D_BLENDER` or `blender` on PATH). It runs as a separate program only.
+  Or set the same places in `assetkit.toml` (`[mod] d2r_extract`, `[mod] classic`, `[monster3d] d2r_data`; see
+  `assetkit/assetkit.example.toml`).
+- For `--blender`: Blender 4.5 LTS (`ASSETKIT_M3D_BLENDER` or `blender` on PATH). It runs as a separate program only.
 
 ## Run it
 
@@ -39,7 +39,7 @@ python examples/monster3d/run_example.py --work ~/m3d-example    # frames, base 
 python examples/monster3d/run_example.py --work ~/m3d-example --blender   # and the designed body (a Cycles bake: tens of minutes)
 ```
 
-The steps (each is one `python -m hdkit.monster3d ...` command you can run alone):
+The steps (each is one `python -m assetkit.monster3d ...` command you can run alone):
 
 1. `s1_frames classic`: every classic mode x 8 facings as PNGs, and `frames.json` with each mode's box and COF timing.
 2. `s0_base`: a stage made from the donor alone: its models, textures (at 2048) and clips under the new unit's name.

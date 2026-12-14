@@ -8,13 +8,13 @@ from unittest import mock
 
 import make_hdfx_fixtures as mk
 try:
-    import numpy, PIL, scipy  # noqa: E401,F401  (hdkit's own dependencies: pip install -r hdkit/requirements.txt)
+    import numpy, PIL, scipy  # noqa: E401,F401  (assetkit's own dependencies: pip install -r assetkit/requirements.txt)
 except ImportError as _e:
-    raise unittest.SkipTest("hdkit needs numpy, Pillow and scipy (hdkit/requirements.txt): %s" % _e)
+    raise unittest.SkipTest("assetkit needs numpy, Pillow and scipy (assetkit/requirements.txt): %s" % _e)
 import numpy as np
-from hdkit.fx import coverage, firedby, modeltrack
-from hdkit.view import gpu, scene, vfs
-from hdkit.view.scene import Part, Unit
+from assetkit.fx import coverage, firedby, modeltrack
+from assetkit.view import gpu, scene, vfs
+from assetkit.view.scene import Part, Unit
 
 
 class TrackedMeshes(unittest.TestCase):

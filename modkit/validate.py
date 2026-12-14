@@ -14,14 +14,18 @@ Severities:
   error   the game rejects the value, or it points at something that does not exist
   plugin  valid only once a D2RLoader plugin provides it (calc codes/functions listed in ``extra_calc_codes``, calc
           codes the mod adds to skillcalc/misscalc/moncalc, function numbers above the highest D2R uses, the free
-          srvdofunc slots 172-190, more than 30 class skills with ``allow_extended_saves``)
+          srvdofunc slots 172-190, more than 30 class skills with ``allow_extended_saves``, values outside D2R's
+          allowed list that the project declares in ``plugin_values``)
   warn    suspicious, probably fine; an error whose value D2R's own table uses in the same column becomes a warn
 
 ``extra_calc_codes`` (dict, all keys optional): ``{"skillcalc": [...], "misscalc": [...], "moncalc": [...],
 "functions": [...], "conditions": [...]}`` - identifiers, formula functions and cond() names a plugin provides.
+``plugin_values`` (dict): ``{"<table>.<column>": [values]}`` - values outside the column's allowed list that the
+project's plugins implement (``mod.json`` "pluginValues", e.g. ``{"skills.ItemTarget": ["5"]}``). Any other value
+outside the list stays an error. A declaration covers the table in both banks.
 
 API:   validate(data_dir, guide_dir, strings_dir=None, extra_calc_codes=None, base_data_dir=None,
-                allow_extended_saves=False) -> Report
+                allow_extended_saves=False, plugin_values=None) -> Report
 CLI:   python -m modkit.validate --data <dir> --guide <dir> [--base <d2r data dir>] [--strings <dir> ...]
                                  [--extra-calc-codes codes.json] [--allow-extended-saves] [--report out.md]
        exit code 1 if there are errors.
@@ -72,6 +76,12 @@ MAX_CLASS_SKILLS = 30    # per class in D2R's save format
 # Function-number columns: the engine has a fixed function table per column. Above D2R's highest number = plugin.
 FUNC_COLUMN = re.compile(r"(func\d*|^(init|populate|operate|client)fn|^pspell|^op)$", re.I)
 PLUGIN_FUNC_SLOTS = {("skills", "srvdofunc"): (172, 190)}  # free slots D2RLoader plugins register into
+# Component columns that draw an item's art (helm, right/left hand, shield): besides compcode.txt they take the item
+# tables' alternategfx tokens, the way player-art monsters wear items.
+ITEM_GFX_COMPONENTS = {"hdv", "rhv", "lhv", "shv"}
+# Columns the guide types as a string key but D2R reads as the row's own name, not a string (books Name: vanilla's
+# "Tome of Town Portal" is no string key; the shown name comes from the item code).
+ROW_KEYS = {("books", "name")}
 AUTO_TC = re.compile(r"^(weap|armo|mele|bow|mag[a-z]*|rar[a-z]*)\d+$", re.I)
 TOKEN = re.compile(r"\s*(?:(?P<num>\d+)|(?P<str>'[^']*')|(?P<id>[A-Za-z_][A-Za-z0-9_]*)"
                    r"|(?P<op><=|>=|==|!=|[-+*/%^()?:<>,.]))")
@@ -354,12 +364,18 @@ def load_strings(dirs: Iterable[Path]) -> tuple[set[str], dict[str, int]]:
 class Validator:
     def __init__(self, bank: Bank, schema: Schema, report: Report, strings: set[str] | None,
                  string_ids: dict[str, int], extra: dict, func_max: dict[tuple[str, str], int],
-                 allow_extended_saves: bool):
+                 allow_extended_saves: bool, plugin_values: dict | None = None):
         self.b, self.schema, self.r = bank, schema, report
         self.strings, self.string_ids = strings, string_ids
         self.extra = {k: set(v) for k, v in (extra or {}).items()}
         self.func_max = func_max
         self.allow_ext = allow_extended_saves
+        self.plugin_values: dict[tuple[str, str], set[str]] = {}
+        for k, vals in (plugin_values or {}).items():
+            tb, _, c = k.partition(".")
+            if not (tb and c and isinstance(vals, list)):  # a bare string would split into characters
+                raise ValueError(f"pluginValues: use \"<table>.<column>\": [values], not {k!r}: {vals!r}")
+            self.plugin_values[(tb.lower(), c.lower())] = {str(x) for x in vals}
         self.has_base = bank.d2r is not None
         # findings D2R's own copies of the shipped tables produce: (table, column, problem, value)
         self.same: set[tuple[str, str, str, str]] | None = None
@@ -620,6 +636,9 @@ class Validator:
             for f, fl in params:
                 param_set |= self.b.lower_values(f, fl)
         comp_set = self.b.values("compcode", "code") if comp else None
+        if comp_set and col.lower() in ITEM_GFX_COMPONENTS:
+            comp_set = comp_set.union(*(self.b.values(f, "alternategfx") or () for f in ("weapons", "armor", "misc")))
+        declared = self.plugin_values.get((table, col.lower()), set())
 
         for i, r in enumerate(t.rows):
             if ci >= len(r):
@@ -636,7 +655,8 @@ class Validator:
                 continue
             if kind in ("text", "string", "parse") and dlen and len(v) > dlen and not scope:
                 self.add("error", table, row, col, f"longer than {dlen} bytes", v)
-            if kind == "string" and self.strings is not None and v not in self.strings:
+            if (kind == "string" and self.strings is not None and v not in self.strings
+                    and (table, col.lower()) not in ROW_KEYS):
                 self.add("error", table, row, col, "string key not in the string tables", v)
             if is_func and INT.fullmatch(v):
                 n = int(v)
@@ -649,7 +669,11 @@ class Validator:
                 elif allowed_num and n not in allowed_num:  # within D2R's range; the guide may just omit it
                     self.add("warn", table, row, col, "function number not in the data guide's list", v)
             elif allowed is not None and v not in allowed:
-                if not (INT.fullmatch(v) and int(v) in allowed_num):
+                if INT.fullmatch(v) and int(v) in allowed_num:
+                    pass
+                elif v in declared:
+                    self.add("plugin", table, row, col, "value outside D2R's list that the project's plugin provides", v)
+                else:
                     self.add("error", table, row, col, "value not in D2R's allowed list", v)
             if ref is not None:
                 self.ref_check(table, row, col, v, ref[0], ref[1])
@@ -835,7 +859,7 @@ def function_maxima(base_data_dir: Path | None) -> dict[tuple[str, str], int]:
 
 def validate(data_dir: Path, guide_dir: Path, strings_dir: Path | list[Path] | None = None,
              extra_calc_codes: dict | None = None, base_data_dir: Path | None = None,
-             allow_extended_saves: bool = False) -> Report:
+             allow_extended_saves: bool = False, plugin_values: dict | None = None) -> Report:
     """Validate both table banks of a mod's data root. See the module docstring."""
     data_dir, guide_dir = Path(data_dir), Path(guide_dir)
     base_data_dir = Path(base_data_dir) if base_data_dir else None
@@ -871,7 +895,8 @@ def validate(data_dir: Path, guide_dir: Path, strings_dir: Path | list[Path] | N
     if (mod_root / "base").is_dir() and any((mod_root / "base").glob("*.txt")):
         banks.append(Bank("base", mod_root / "base", (d2r_root / "base") if d2r_root and (d2r_root / "base").is_dir() else None))
     for bank in banks:
-        v = Validator(bank, schema, report, strings, ids, extra_calc_codes or {}, func_max, allow_extended_saves)
+        v = Validator(bank, schema, report, strings, ids, extra_calc_codes or {}, func_max, allow_extended_saves,
+                      plugin_values)
         unshipped: list[str] = []
         if bank.d2r is not None:
             # The same column checks on D2R's own tables: an error D2R itself has becomes a warn. D2R's tables the
@@ -880,7 +905,7 @@ def validate(data_dir: Path, guide_dir: Path, strings_dir: Path | list[Path] | N
             pristine = Bank(bank.name, bank.d2r, bank.d2r)
             scratch = Report()
             pv = Validator(pristine, schema, scratch, strings, ids, extra_calc_codes or {}, func_max,
-                           allow_extended_saves)
+                           allow_extended_saves, plugin_values)
             for t in pristine.mod_tables():
                 if schema.has(t):
                     pv.check_table(t)
