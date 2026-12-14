@@ -18,6 +18,7 @@ jobs:
     uses: ./.github/workflows/hosted-mod.yml
     with:
       toolkit-ref: ${{ github.sha }}
+      toolkit-repository: ${{ github.repository }}   # the commit under test lives here, also in a fork
       test-dir: examples/hosted-mod/tests
       ruff-version: 0.17.5
       ruff-dir: examples/hosted-mod
