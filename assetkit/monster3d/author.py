@@ -47,7 +47,7 @@ from pathlib import Path
 
 import numpy as np
 
-from assetkit.monster3d import common
+from assetkit.monster3d import common, hd_walk
 
 MODE_IDS = {"DT": 0, "NU": 1, "WL": 2, "GH": 3, "A1": 4, "A2": 5, "BL": 6, "SC": 7, "S1": 8, "S2": 9, "S3": 10,
             "S4": 11, "DD": 12, "KB": 13, "SQ": 14, "RN": 15}
@@ -70,7 +70,8 @@ def prefetch(donor: str):
         return
     base = "data/hd/character/enemy/%s" % donor
     want = [base + ".json", base + "/%s_state_machine.json" % donor, base + "/animation/combined.animations",
-            base + "/skeleton/%s.skeleton" % donor] + [base + "/%s_lod%d.model" % (s, k) for s in ("torso", "base_body") for k in range(5)]
+            base + "/skeleton/%s.skeleton" % donor, base + "/animation/combined.timelines"]
+    want += [base + "/%s_lod%d.model" % (s, k) for s in ("torso", "base_body") for k in range(5)]
     unit = root.find(base + ".json")
     if unit is not None:
         dep = json.loads(Path(unit).read_text(encoding="utf-8"))["dependencies"]
@@ -497,7 +498,7 @@ def write_set(folder_dir, stem, exp, maps, size, specular, usages, report):
 def cmd_hd(a):
     from assetkit.formats import d2r_mesh, d2r_model as dm
     from assetkit.monster3d import s0_base
-    m = common.need_monster()
+    m = hd_walk.with_duration(common.need_monster())
     exp, stage = Path(a[0]), Path(a[1])
     info = json.loads((exp / "export.json").read_text())
     sets = info.get("sets") or [{"material": "", "maps": info.get("maps", {})}]
@@ -605,6 +606,8 @@ def cmd_hd(a):
     from assetkit.monster3d.clips import hd_modes, reserved_slots
     rest = [worlds[n][:3, 3] for n in names]
     length = {mm["clip"]: mode_length(mm) for mm in hd_modes(m).values()}
+    if "hd_walk" in m:
+        length.update(dict.fromkeys(("walk", "walk2"), m["modes"]["WL"]["hd_length"]))
     aliases = m.get("aliases", {})
     clips = {p.stem[5:]: p for p in exp.glob("clip_*.npz")}
     if "neutral" not in clips:
@@ -657,6 +660,20 @@ def cmd_hd(a):
                                     "position": {"x": 0.0, "y": 0.0, "z": 0.0},
                                     "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0},
                                     "scale": {"x": s, "y": s, "z": s}, "inheritOnlyPosition": False})
+    from assetkit.monster3d.vfx_wiring import wire_events
+    if "hd_walk" in m:
+        wl = m["modes"]["WL"]
+        classic = int(wl["frames"]) * 256 / (25 * int(wl["speed"]))
+        report["hd_walk"] = hd_walk.configure_walk(unit, m["hd_walk"], classic)
+    if m.get("vfx"):
+        source = common.D2R / "hd/character/enemy" / m["donor"] / "animation/combined.timelines"
+        timeline = json.loads(source.read_text(encoding="utf-8-sig")) if source.exists() else {
+            "type": "AnimationTimelines", "name": "AnimationTimelines", "timelines": {},
+            "dependencies": {k: [] for k in unit["dependencies"]}}
+        lengths = {an["Name"]: an["Duration"] for an in tree["Animations"]}
+        wire_events(unit, timeline, m["vfx"], lengths, names, host)
+        report["vfx_slots"] = host
+        anim.with_suffix(".timelines").write_text(json.dumps(timeline, indent=1), encoding="utf-8")
     unit_path.write_text(json.dumps(unit, separators=(",", ":")), encoding="utf-8")
     report["scale"] = s
     lods = [np.load(exp / ("lod%d.npz" % k)) for k in range(5)]
@@ -774,7 +791,7 @@ def cmd_check(a):
     """The HD clips and the classic files agree: length = frames / fps, events, directions."""
     from assetkit.formats import d2r_model as dm, dcc
     from assetkit.view import classic
-    m = common.need_monster()
+    m = hd_walk.with_duration(common.need_monster())
     L = m.get("legacy", {})
     stage, data = Path(a[0]), Path(a[1])
     tree = dm.parse_tree(dm.Gr2File.read((stage / "overlay" / common.FOLDER / "animation" / "combined.animations").read_bytes()))
@@ -795,6 +812,18 @@ def cmd_check(a):
                   "hd length": abs(dur.get(mm["clip"], -1) - mode_length(mm)) < 1e-3}
         bad += ["%s: %s" % (mode, k) for k, ok in checks.items() if not ok]
         print(mode, " ".join("%s=%s" % (k, "ok" if ok else "BAD") for k, ok in checks.items()))
+    if m.get("vfx") or "hd_walk" in m:
+        unit = json.loads((stage / "overlay" / common.UNIT_JSON).read_text(encoding="utf-8"))
+    if m.get("vfx"):
+        from assetkit.monster3d.vfx_wiring import check_events
+        path = stage / "overlay" / common.FOLDER / "animation/combined.timelines"
+        host = json.loads(rep.read_text()).get("vfx_slots", {})
+        check_events(unit, json.loads(path.read_text(encoding="utf-8")), m["vfx"], dur, host)
+    if "hd_walk" in m:
+        hd_walk.configure_walk(unit, m["hd_walk"], None, check=True)
+        for slot in ("walk", "walk2"):
+            if slot in dur and abs(dur[slot] - m["modes"]["WL"]["hd_length"]) >= 1e-3:
+                bad.append(slot + ": hd length")
     have = set(dur)
     from modkit.hd import unresolved_bindings
     for f in (stage / "overlay" / common.FOLDER).glob("*_state_machine.json"):    # every skill state plays a clip
@@ -826,7 +855,7 @@ def cmd_sheet(a):
     import tempfile
     from PIL import Image, ImageDraw
     from assetkit.formats import dcc
-    m = common.need_monster()
+    m = hd_walk.with_duration(common.need_monster())
     L = m.get("legacy", {})
     stage, data, out = Path(a[0]), Path(a[1]), Path(a[2])
     modes = [x for x in (a[a.index("--modes") + 1].split(",") if "--modes" in a else m["modes"])]
@@ -840,10 +869,9 @@ def cmd_sheet(a):
             nf = int(mm["frames"])
             ev = sorted(int(k) for k in mm.get("events", {}))
             f = ev[0] if ev else nf // 2
-            fps = 25.0 * int(mm["speed"]) / 256
             vdir = Path(tmp) / mode
             cmd = [sys.executable, "-m", "assetkit.view", "render", "data/%s" % common.UNIT_JSON, "--root", str(stage / "overlay"),
-                   "--facings", "8", "--clip", mm["clip"], "--time", "%.4f" % (f / fps), "--out", str(vdir)]
+                   "--facings", "8", "--clip", mm["clip"], "--time", "%.4f" % (mode_length(mm) * f / nf), "--out", str(vdir)]
             subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)
             d = dcc.decode((data / "global/monsters" / token / comp / ("%s%s%s%s%s.dcc" % (token, comp, style, mode.lower(), wc))).read_bytes())
             hd_row, lg_row = [], []
