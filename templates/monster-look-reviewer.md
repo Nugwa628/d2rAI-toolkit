@@ -39,4 +39,4 @@ channel and identify hand-keyed fit, creature-specific motion and unmatched limb
 Watch synchronized playback beside the stock donor at normal speed and in-game scale for each mode. Grids and
 event counts alone cannot pass. Hold stiff weight transfer, a frozen upper body, missing follow-through, poor
 grounding, changed event timing or a jump from death to corpse. Record the current hashes, sample and decision
-in the motion records yourself. A hold remains blocking after two attempts. Concept stays the only owner gate.
+in the motion records yourself. A hold remains blocking after two attempts. Sprite rebuilds require owner approval of the texture after look review.

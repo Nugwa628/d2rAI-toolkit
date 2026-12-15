@@ -22,6 +22,10 @@ rule that replaces an older one says so. Copy the ones in force into every brief
 
 ## Process checklist
 
+For classic sprite rebuilds follow the [ten-stage route](../docs/monster-authoring.md#ten-stages-from-classic-sprites-to-an-hd-monster).
+Record the approved texture revision after look review and before animation. Confirm muted live testing
+and a byte-equal test slot restore in provenance.
+
 - [ ] Concept session ended; owner approved; `author approve <work>` run on their explicit yes.
 - [ ] Model + texture session ended; look review of the first look sheet; notes answered in provenance.
 - [ ] Before full animation, route each no-donor sample for an independent per-mode exception.
@@ -52,5 +56,5 @@ rule that replaces an older one says so. Copy the ones in force into every brief
   ended or its context is long.
 - A defect still open after two attempts: include the evidence and attempts in the owner update and continue the run.
 - A tool or toolkit problem: the toolkit lane. A question about status: answer it yourself from the table.
-- Send the concept set directly for the run’s only owner approval. Send later rounds, including playback GIFs, after
-  review and author responses in `provenance.md`. Continue the run after sharing them.
+- Send the concept set directly for owner approval. Send later rounds, including playback GIFs, after
+  review and author responses in `provenance.md`. Wait for texture approval on sprite rebuilds. Otherwise continue after sharing.

@@ -8,6 +8,200 @@ route that rebuilds a monster from its classic sprite, see [monster-sprite-to-3d
 > This repository stores no Blizzard or mod art. The donor skeleton and clips are read from your own game copy (CASC
 > cache or extract). Masters, renders and the generated files belong in your work folder or project, not in this repo.
 
+## Ten stages from classic sprites to an HD monster
+
+Use this route when classic sprites define the design. For an original text brief, continue with
+[what you need](#what-you-need). These production stages include manual work beyond the
+[runner phases](#the-runner). Merge the JSON fragments into existing work files, keeping other fields.
+
+### 1. Extract classic references and write the brief
+
+Write [the brief](#authoring-from-a-brief)
+and run `python -m assetkit.monster3d author run <work> --only spec`. Decode DCC components in
+COF layer order. Keep all eight directions on a common ground anchor. Label each frame with mode,
+direction, index and elapsed time. Mark wind-up, the attack event (`e1`, COF value 1), recovery,
+fall, floor contact and corpse. Compare with `monster.json`. Keep source sprites as local references.
+
+### 2. Approve the concept and close-ups
+
+Draw front, back, side and three-quarter views at one scale. Add separate face-on close-ups of
+the shield, weapon, head or helmet and both hands. Show the grip and attachment points. Include
+[hold and readability sheets](#the-concept-set). On explicit human approval run
+`python -m assetkit.monster3d author approve <work>`. Reapprove changed sheets.
+
+### 3. Generate each part with image3d
+
+Give the body and each part separate entries in `image3d.json` with distinct output GLBs.
+Local ROCm TripoSG is one option. A whole-body image gives the face and fingers few pixels
+and can fuse gear to the torso. Isolated views preserve edges and let you regenerate a single
+part. Inspect the reverse side, silhouette and grip before assembly.
+
+### 4. Close, seat and refine the mesh
+
+[Repair open surfaces](#open-mesh-repair). Orient and size each part from its views, then
+use `place.icp` on matching contact surfaces to seat it. Inspect the overlap in profile.
+Save aligned prop surfaces for weighting before using Blender's Exact Boolean union on pieces
+to fuse. Run `refine` and check all five results in `refine/report.json` on the reduced mesh.
+
+| Check | Expected result |
+|---|---|
+| Watertight surface | Zero open edges |
+| Manifold topology | Zero nonmanifold edges |
+| Connectivity | One island in the fused body |
+| Triangle count | Within the configured budget |
+| Grounding | Lowest vertex at the configured floor within tolerance |
+
+### 5. Fit the rig and weight rigid props
+
+Read the donor skeleton from your own CASC installation read-only via `libcasc.so` or use its
+extract. Run `rig` and inspect `rig/overlay.png`, `rig/gate.json` and stress poses.
+An axis-aligned box can catch a pauldron or forearm behind a shield. Use a bounding volume
+hierarchy (BVH) to measure proximity to its actual surface instead.
+
+Example `refine.json` fragment. Substitute the fitted bone and aligned mesh.
+
+```json
+{
+  "props": [{
+    "mode": "bvh", "mesh": "parts/shield.npz", "bone": "hand_L",
+    "guard_bones": ["shoulder_L", "forearm_L"], "max_distance": 0.012, "body_clearance": 0.003
+  }]
+}
+```
+
+Supply a GLB with node transforms or an NPZ with `verts` and `faces` in Blender axes.
+An optional 4 × 4 affine `transform` applies after conversion to Blender axes.
+Inspect each entry in `rig/gate.json` under `props`. Require a positive `assigned_count`,
+zero `split_verts` and zero `leaked_guard_verts`. These counts cover the selected and guarded
+vertices. Inspect the silhouette to catch missed parts outside the search distance.
+
+Tune both distances in mesh units. Limit the search with `max_distance` and protect nearby
+body vertices with `body_clearance`. A listed guard segment wins when its distance is at most
+the surface distance plus that clearance. Use actual rig names and paths relative to `refine.json`. Rotate the hand and elbow independently. The whole shield
+should follow one bone at full weight while the arm and shoulder deform freely.
+
+### 6. Project and approve the PBR textures
+
+Run `texture` with curated views and 2048 × 2048 maps. Inspect registration around eyes, fingers
+and plate edges. Drop a misaligned side view and check coverage again. Keep plates opaque,
+set roughness and metalness by material, and confine glow to luminous details. Inspect alpha
+separately if a plate appears translucent. After the first look review show the human owner
+lit and unlit game-scale sheets. Record approval of this texture revision in `provenance.md`
+before animation. This additional checkpoint applies to sprite rebuilds. The runner's
+`author approve` marker covers concept files only.
+
+### 7. Author and retarget clips
+
+Follow [motion receipts](#motion-receipts) for every mode. Preserve native curves on compatible
+channels. **Never copy absolute donor world orientations across divergent bind poses.** Apply
+bind-relative rotation deltas or author the incompatible motion. For a scratch comparison
+on matching bone names, run from the toolkit root with the Blender executable in `BL`.
+
+```sh
+python -m assetkit.monster3d reapply donor megademon1 src.npz --clips walk,attack1
+"$BL" -b new.blend -noaudio --python assetkit/monster3d/blender/clips_bl.py -- reapply src.npz --delta --save out.blend --actions walk,attack1
+```
+
+Native donor transfer rejects a matched bone whose world bind rotation differs by more than
+35 degrees. The Python API is `reapply.retarget(..., orientation="donor", threshold_deg=35)`.
+Use `orientation="delta"` for divergent binds. The default `"rebind"` is for preserving an
+existing authored pose after editing its rest pose. With deltas, a source at rest should reproduce the target rest pose. Inspect shoulders, wrists and feet.
+Example `monster.json` options for a native attack and authored walk. Replace timings with
+measured values. The walk omits `from` and needs the independent per-mode sample exception
+before building the full set. A scratch transfer alone never supplies the runner's evidence.
+
+```json
+{
+  "modes": {
+    "WL": {"clip": "walk", "frames": 12, "speed": 256},
+    "A1": {"clip": "attack1", "frames": 16, "speed": 256, "events": {"9": 1},
+           "from": "attack1", "from_event": 0.5625}
+  },
+  "style": {"weight": 1.1, "speed": 1.0, "aggression": 1.0}
+}
+```
+
+- **Walk.** Sample a C1 periodic cubic Hermite curve with matching value and tangent at
+  the wrap. Solve both legs with symmetric IK half a cycle apart. Check `loop_err == 0`
+  and watch planted feet through the seam at game speed.
+- **Melee.** Use C1 non-uniform cubic Hermite interpolation with tangents scaled to each
+  interval. Drive the swing from foot plant through pelvis, trunk, shoulder, elbow and wrist.
+  Set `hit_frame` from `e1` (9 above). Peak the strike at contact, then follow through and recover.
+- **Death.** Sample DT frame `i` at `i × 256 / (25 × speed)` seconds. Match the classic collapse
+  and floor contact frame by frame. Hold the last grounded DT pose in DD without a jump.
+
+For a custom Blender script, save the following as `clip-options.json`. These are keyword
+arguments for `assetkit.monster3d.clip_author`. Pass the walk object to
+`build_symmetric_walk_cycle(walk_bones, **options["walk"])` and the melee object to
+`build_kinetic_melee_swing(swing_bones, **options["melee"])`. Map role names to actual bones.
+The walk expects straight bind legs with `pelvis`, `thigh_L`, `calf_L`, `foot_L` and the corresponding
+`_R` roles. Both helpers return a list of (normalized time, pose, hold flag) keys.
+The swing needs pelvis, torso, shoulder, elbow and wrist. Adjust lengths in rig units.
+
+```json
+{
+  "walk": {"frame_count": 12, "thigh_length": 0.5, "calf_length": 0.5,
+           "stride_length": 0.65, "lift_height": 0.12, "stance": 0.6},
+  "melee": {"frame_count": 16, "hit_frame": 9, "samples_per_frame": 4, "axis": "z"}
+}
+```
+
+### 8. Export native HD assets, effects and cadence
+
+Run `export` and inspect the staged unit, state bindings, clip timelines and dependencies.
+Example `monster.json` fragment with illustrative paths and tuning values.
+
+```json
+{
+  "hd_walk": {
+    "velocity": 4, "run": 8, "target_period": 0.8, "duration": 0.8, "base_move_speed": 4
+  },
+  "vfx": [{
+    "clip": "attack1", "name": "contact_spark",
+    "particle": "data/hd/vfx/particles/contact_spark.particles",
+    "models": ["data/hd/vfx/models/spark.model"],
+    "textures": ["data/hd/vfx/textures/spark.texture"],
+    "bone": "hand_R", "offset": [0, 0, 0], "start": 0.36, "duration": 0.12
+  }]
+}
+```
+
+When the runner generates `monster.json`, add one-line JSON values to `brief.md` so they
+survive regeneration. For example, `hd_walk: {"target_period": 0.8, "duration": 0.8}`
+reads speeds from the project tables. Put the JSON event array on a `vfx:` line.
+For a standalone spec, read `Velocity` and `Run` from the target's `monstats.txt` row. Match the HD cycle duration
+and `MoveAnimationSelectComponent.baseMoveSpeed` to the intended period at those speeds.
+For WL, `base_move_speed = velocity × target_period / duration`. Run-only walk options use
+`run` in place of `velocity`. For a shared option the run period is `target_period × velocity / run`.
+Specify either the target period or the base speed. When both are given they must agree.
+The exporter warns when classic WL at the donor speed would cycle more than twice as
+fast as requested. Durations and periods are seconds. Check foot travel at both speeds. Keep this HD-only and leave gameplay
+`monstats.txt`, COF speeds and events unchanged. For each `SpawnVFX` verify the clip,
+attachment bone, offset and particle, model and texture dependencies in the staged data.
+The optional `state` overrides the timeline key, which defaults to the exported clip slot.
+Use a unique event name within that state. List model and texture dependencies explicitly.
+Export preloads these and the particle in both the unit and `combined.timelines`.
+For a death effect use `"clip": "death"` and keep the window within DT.
+Here contact is frame 9 at 25 fps, or 0.36 seconds. Check that the effect ends on schedule.
+
+### 9. Review the exported game rig offline
+
+Use the wgpu game rig viewer (`hdkit.view`, here `assetkit.view` with `--rig game`).
+Render lit, albedo and ambient occlusion (AO) passes. Make eight-facing sheets and synchronized
+side-by-side GIFs of the export, stock donor and classic sprites at game size and normal speed.
+Check the log for rest-pose fallback. Inspect every frame in the grids, including seam, hit and
+DT → DD. Complete [independent review](#read-the-review-before-anyone-else-does) before launch.
+
+### 10. Verify live in HD and restore the slot
+
+Follow [in-game testing](../.agents/skills/d2r-in-game-testing/SKILL.md). Snapshot and hash the
+authorized hidden test slot before staging. Use a private Xvfb display and keep game audio
+strictly muted from launch through exit. With OpenLoader and `testharness`, use `level` to enter
+the test area, `spawn` to inspect locomotion, attacks, attachments and effects, and `kill` to
+check the fall and corpse. Record evidence for every mode and check Legacy where shipped.
+Even on failure, close the game, remove test-only additions, restore the slot and verify
+byte equality against the original snapshot. Record the comparison in provenance.
+
 ## What you need
 
 - Blender 4.5 LTS (headless is enough), `ASSETKIT_CONFIG` pointing at an `assetkit.toml` whose `[monster3d]` names the work
@@ -117,7 +311,7 @@ run, kept for doing one step alone.
   fails the spec; nothing is invented.
 - `concept` waits until the owner approves the sheets in `concept/*` and the orchestrator runs `author approve <work dir>`, which writes
   `concept.approved` (the sha256 of the sheets). Every later phase refuses without a matching marker, so a changed sheet
-  needs a new approval. This is the only owner stop. It refuses, naming the file, when a required `hold*` or
+  needs a new approval. This is the only owner stop enforced by the runner. It refuses, naming the file, when a required `hold*` or
   `readability*` sheet does not open as an image (an empty or partial write).
 - Legacy `canvas` (`w,h`), `anchor` (`x,y`) and `palette` are read from optional brief keys; without them the author
   tool's own defaults apply. `BaseW` must be set in `monstats2`.
@@ -278,13 +472,15 @@ Each starts from `<work>/brief.md` and `HANDOFF.md` (the concept session from th
 
 ### Reviews and the owner
 
+For sprite rebuilds also obtain [texture approval](#6-project-and-approve-the-pbr-textures).
+Single-approval rules below describe the original text-brief route.
+
 - A reviewer examines the first look sheet, the grids after each animation round, and the latest sheets before the
   game check. An image-only agent may see only a GIF’s first frame. Use grids for frame coverage and GIFs for owner playback.
 - At each of these points the author reports the round and stops. The orchestrator starts the reviewer (an author never
   starts its own) and sends its report back to that author, who answers each note in `provenance.md` (changed, or why
   not) and only then goes on. If that author has ended, a new one for the same phase takes the notes.
-- The owner sees a round only after that (the concept set has no look review). Concept approval is still the only [owner stop](#owner-stop): later rounds
-  are shown, not waited on. The orchestrator runs `author approve` on the owner's explicit yes.
+- The owner sees a round only after that (the concept set has no look review). For sprite rebuilds, wait for texture approval too. See [owner stop](#owner-stop). The orchestrator runs `author approve` on the owner's explicit yes.
 - After two targeted attempts, carry the open defect, evidence and attempted fixes in `provenance.md` and `HANDOFF.md`.
   Keep the next phase moving and include the open item in the orchestrator’s next owner update.
 - No gates and no automated pass/fail: reviews advise and the run is driven by eye.
@@ -441,7 +637,7 @@ King Leoric remake (skeleton king, crown, sword) and holds for any monster.
 
 ### Owner stop
 
-Concept approval is the only owner stop; nothing else waits for the owner. The agent's own checks (the stage sheet, the
+For a text brief, concept approval is the only owner stop. Sprite rebuilds also require texture approval. The agent's own checks (the stage sheet, the
 native comparison, the grip check, the GIF previews) still run, and each is recorded in the provenance. (The extra
 owner reviews on the Leoric remake were for calibrating the pipeline, not part of the process.)
 
@@ -948,6 +1144,6 @@ model (the `legacy` phase), and nothing from another mod ships.
 ## Limits today
 
 - One texture set per Blender material (several sets on one HD mesh are supported).
-- No effect authoring: whatever effects the donor's unit files reference are not changed.
+- Export can wire existing particle assets into SpawnVFX timelines. Author new particle assets separately.
 - Donor clip slots only: a mode needs a clip slot the donor's state machine already has.
 - A generated DCC can trip the public-content scan with byte runs that look like addresses; allow-list its path.

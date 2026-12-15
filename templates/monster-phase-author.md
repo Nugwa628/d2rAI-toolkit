@@ -25,6 +25,11 @@ and `docs/monster-fidelity-tools.md`. You start with no memory of earlier phases
 
 ## Rules
 
+For classic sprite rebuilds follow the [ten-stage route](../docs/monster-authoring.md#ten-stages-from-classic-sprites-to-an-hd-monster).
+Carry the eight-facing references, event frames and death beats into the handoff. Flag texture
+review for human approval. Check prop isolation and bind-relative motion before exporting.
+Record HD cadence, effect timing, comparison sheets and the restored slot check as applicable.
+
 - You talk to the orchestrator, not the owner.
 - **Stop for review** after the first `review look`, after every round of clip changes and before any game check: report
   the `review/<n>/` and wait for the notes. The orchestrator starts the reviewer; never start your own.
