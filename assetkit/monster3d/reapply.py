@@ -4,14 +4,15 @@
   python -m assetkit.monster3d reapply donor <donor> <src.npz> [--clips walk,attack1] [--fps 25]
   python -m assetkit.monster3d reapply chains <donor> <src.npz> --onto <export/bind.npz> --classification <rig/classification.json>
                                               [--clips death] [--ignore words]
-  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions walk,attack1]
+  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions walk,attack1] [--delta]
 
 A source (src.npz) holds bone names, parents, the bind world matrices and, per clip, the posed world matrices at every
 whole and keyed frame, all in D2R space (y up, column vectors: the master's export space, author_bl.py). `dump` writes one
 from a master's actions; `reapply donor` from the donor's own clips (assetkit.view.gr2, the root's translation dropped
 as the engine drops it).
 
-The re-apply keeps world-space motion, bone by bone with the same name: each bone's posed D2R frame turns exactly as the
+For native donors, absolute transfer requires compatible binds. Use --delta on reapply for divergent binds.
+A master dump re-apply keeps world-space motion, bone by bone with the same name: each bone's posed D2R frame turns exactly as the
 source's (its rotation is the source's; the D2R bind frames are what the rig fit kept from the donor, so this is the
 rest-axis correction: a bone whose rest pose changed still points where the source pointed). Translations keep the
 target's own bone lengths: a bone's local offset is the target's bind offset plus the source's offset change from its
@@ -42,8 +43,42 @@ def size(bind, parent):
     return float(sum(np.linalg.norm(P[i] - P[p]) for i, p in enumerate(parent) if p >= 0)) or 1.0
 
 
-def retarget(src_names, src_parent, src_bind, src_worlds, tgt_names, tgt_parent, tgt_bind):
-    """Target world matrices (frames, bones, 4, 4) for the source's posed worlds (frames, bones, 4, 4)."""
+def bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind):
+    """World-space geodesic angle in degrees for each shared name, ignoring scale."""
+    source = {n: rigid(m)[:3, :3] for n, m in zip(src_names, src_bind)}
+    angles = {}
+    for name, target in zip(tgt_names, tgt_bind):
+        if name in source:
+            relative = source[name].T @ rigid(target)[:3, :3]
+            angles[name] = float(np.degrees(np.arccos(np.clip((np.trace(relative) - 1) / 2, -1, 1))))
+    return angles
+
+
+def guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg=35.0):
+    if not 0 <= threshold_deg <= 180:
+        raise ValueError("bind threshold must be in [0, 180] degrees")
+    angles = bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind)
+    bad = [f"{name} {a:.1f}°" for name, a in angles.items() if a > threshold_deg + 1e-6]
+    if bad:
+        raise ValueError(f"Absolute donor transfer exceeds {threshold_deg:g}° bind divergence "
+                         f"({', '.join(bad)}). Use bind-relative delta retargeting or author the clip.")
+
+
+def delta_retarget_orientations(src_bind, src_worlds, tgt_bind):
+    """Apply source world turn from bind to target bind. Inputs are aligned rigid 3x3 or 4x4
+    matrices, optionally batched over frames and bones. Returns rotation blocks only."""
+    source, pose, target = (np.asarray(m)[..., :3, :3] for m in (src_bind, src_worlds, tgt_bind))
+    return pose @ source.swapaxes(-1, -2) @ target
+
+
+def retarget(src_names, src_parent, src_bind, src_worlds, tgt_names, tgt_parent, tgt_bind,
+             *, orientation="rebind", threshold_deg=35.0):
+    """Target worlds (frames, bones, 4, 4). 'rebind' preserves a master's authored world
+    poses across rest edits. Use 'donor' for guarded absolute transfer or 'delta' for bind-relative."""
+    if orientation == "donor":
+        guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg)
+    elif orientation not in ("rebind", "delta"):
+        raise ValueError("orientation must be rebind, donor or delta")
     src_bind = np.array([rigid(m) for m in src_bind])
     tgt_bind = np.array([rigid(m) for m in tgt_bind])
     si = {n: i for i, n in enumerate(src_names)}
@@ -68,7 +103,10 @@ def retarget(src_names, src_parent, src_bind, src_worlds, tgt_names, tgt_parent,
             t_local = lb[:3, 3] + k * delta
             head = t_local if p < 0 else (TW[p] @ np.append(t_local, 1.0))[:3]
             TW[i] = np.eye(4)
-            TW[i][:3, :3] = SW[j][:3, :3]
+            if orientation == "delta":
+                TW[i][:3, :3] = delta_retarget_orientations(src_bind[j], SW[j], tgt_bind[i])
+            else:
+                TW[i][:3, :3] = SW[j][:3, :3]
             TW[i][:3, 3] = head
     return out
 

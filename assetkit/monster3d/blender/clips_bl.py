@@ -4,7 +4,7 @@
   blender -b master.blend -noaudio --python clips_bl.py -- bind <bind.npz>
   blender -b master.blend -noaudio --python clips_bl.py -- sheet <monster.json> <out dir> [view yaw degrees] [size px]
   blender -b old.blend -noaudio --python clips_bl.py -- dump <src.npz> [--actions a,b]
-  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions a,b]
+  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions a,b] [--delta]
 
 clips   makes (and saves into the master) an action per clip name in "modes" (and "aliases" values), from
         blender/clip_templates.json on the skeleton the rig fit classified (rigfit.py classification.json, schema 1).
@@ -480,7 +480,7 @@ def put_keys(act, pb, prop, frames, vals):
         kp.handles_recalc()                     # not fc.update(): that merges keys closer than 0.01 frame too
 
 
-def retarget(rig, bones, offs, src, name, skip=()):
+def retarget(rig, bones, offs, src, name, skip=(), *, orientation="donor"):
     """The source clip `name` keyed in this rig's terms, per source frame: {bone: (quats, locs, scales)} and the frames.
     World-space motion per bone (reapply.retarget); bones in `skip` are left out (they stay at the rig's rest)."""
     names = [b.name for b in bones]
@@ -490,7 +490,7 @@ def retarget(rig, bones, offs, src, name, skip=()):
     if name not in s_clips:
         raise SystemExit("the source has no clip %s" % name)
     fr, SW, SS = s_clips[name]
-    TW = reapply.retarget(s_names, s_parent, s_bind, SW, names, parent, bind)
+    TW = reapply.retarget(s_names, s_parent, s_bind, SW, names, parent, bind, orientation=orientation)
     LS = reapply.local_scale(s_names, SS, names) if SS is not None else np.ones((len(fr), len(names), 3))
     Q = {b.name: [] for b in bones}
     L = {b.name: [] for b in bones}
@@ -530,12 +530,16 @@ def cmd_reapply(a):
     rig.data.pose_position = "POSE"
     bones, offs = d2r_bones(rig)
     src = reapply.load_source(a[0])
+    with np.load(a[0]) as cache:
+        orientation = "donor" if "donor" in cache else "rebind"
+    if "--delta" in a:
+        orientation = "delta"
     want = a[a.index("--actions") + 1].split(",") if "--actions" in a else sorted(src[3])
     missing = [b.name for b in bones if b.name not in src[0]]
     if missing:
         print("bones the source lacks (kept at bind):", ", ".join(missing))
     for name in want:
-        fr, chans = retarget(rig, bones, offs, src, name)
+        fr, chans = retarget(rig, bones, offs, src, name, orientation=orientation)
         old = bpy.data.actions.get(name)
         if old is not None:
             bpy.data.actions.remove(old)
