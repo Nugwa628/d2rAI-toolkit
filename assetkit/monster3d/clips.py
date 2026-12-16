@@ -419,8 +419,15 @@ def reserved_slots(monster):
             | {c for skill in monster.get("skills", {}).values() for c in skill["clips"]})
 
 
+def native_orientation(monster):
+    mode = monster.get("native", {}).get("orientation", "donor")
+    if mode not in ("donor", "delta", "rebind"):
+        raise ValueError("native.orientation must be donor, delta or rebind")
+    return mode
+
+
 def native_plan(monster):
-    """{clip: {"from", "span", "anchor", "donor"}} for every clip a mode plays from a native clip ("from"; "donor"
+    """{clip: {"from", "span", "anchor", "donor", "orientation"}} for every clip a mode plays from a native clip ("from"; "donor"
     names another monster whose clip it is, retargeted by chains, default the monster's donor): the native
     motion is the foundation (retargeted, then the clip's own timing), the parametric template only a fallback.
     span: the part of the donor clip used, as fractions [a, b] (default [0, 1]). anchor: (donor fraction, clip
@@ -438,6 +445,7 @@ def native_plan(monster):
             f = min(int(k) for k in m["events"])
             anchor = (float(m["from_event"]), f / int(m["frames"]))
         p = {"from": m["from"], "span": span, "anchor": anchor, "donor": m.get("donor", monster.get("donor"))}
+        p["orientation"] = native_orientation(monster)
         if "hd_length" not in m:        # a one-shot the classic timing sets: never fast-forward the native motion
             p["fit"] = (mode_length(m), float(m.get("max_rate", monster.get("native", {}).get("max_rate", MAX_RATE))))
         if plan.get(m["clip"], p) != p:

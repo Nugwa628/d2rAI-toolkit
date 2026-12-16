@@ -201,6 +201,32 @@ class BlenderReapply(unittest.TestCase):
         self.bl(blend, d / "w.py", d / "w.json", clip, frames)
         return {float(f): {n: np.array(m) for n, m in v.items()} for f, v in json.loads((d / "w.json").read_text()).items()}
 
+    def test_native_delta_plan_keys_target_rest_and_motion(self):
+        with tempfile.TemporaryDirectory() as td:
+            d = Path(td)
+            target = self.master(d, "target", BIND_B)
+            poses = [BIND_A, pose(BIND_A, (0, 25, 0))]
+            reapply.save_source(d / "src.npz", NAMES, PARENT, BIND_A, {"walk": ([0, 25], poses)}, donor="fixture")
+            (d / "native.py").write_text("""
+import bpy, sys
+sys.path.insert(0, sys.argv[-2])
+from assetkit.monster3d.blender import clips_bl as bl
+rig = bpy.data.objects["rig"]
+rig.animation_data_create()
+bones, offsets = bl.d2r_bones(rig)
+src = bl.reapply.load_source(sys.argv[-1])
+spec = {"native": {"orientation": "delta"}, "modes": {"WL": {"clip": "walk", "from": "walk", "hd_length": 1}}}
+plan = bl.clips.native_plan(spec)["walk"]
+act = bl.key_native(rig, bones, offsets, src, "walk", plan, set(), {})
+bl.key_chain_donor(rig, bones, offsets, src, "walk", act, {"root"}, 1, False)
+bpy.ops.wm.save_mainfile()
+""")
+            self.bl(target, d / "native.py", ROOT, d / "src.npz")
+            worlds = self.worlds(d, target, "walk", "0,100")
+            for name, bind in zip(NAMES, BIND_B):
+                np.testing.assert_allclose(worlds[0][name], bind, atol=1e-5)
+            np.testing.assert_allclose(worlds[100]["upper"][:3, :3], rot("z", -65), atol=1e-5)
+
     def test_dump_and_reapply_on_two_rest_poses(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)

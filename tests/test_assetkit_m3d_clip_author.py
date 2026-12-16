@@ -138,3 +138,23 @@ class Donor(unittest.TestCase):
         reapply.guard_donor_orientations(*args)
         with self.assertRaisesRegex(ValueError, "a 35"):
             reapply.guard_donor_orientations(*args, threshold_deg=30)
+
+    def test_guard_only_checks_keyed_bones(self):
+        names = ["arm", "tail"]
+        parents = [-1, -1]
+        source = [rotation(90), rotation(0)]
+        target = [rotation(0), rotation(0)]
+        args = (names, parents, source, [source], names, parents, target)
+        self.assertEqual(reapply.bind_pose_divergence(names, source, names, target, active={"tail"}), {"tail": 0})
+        reapply.retarget(*args, orientation="donor", active={"tail"})
+        with self.assertRaisesRegex(ValueError, "arm 90"):
+            reapply.retarget(*args, orientation="donor", active={"arm"})
+
+    def test_native_orientation_plan(self):
+        spec = {"modes": {"WL": {"clip": "walk", "hd_length": 1, "from": "walk"}}}
+        for mode in ("donor", "delta", "rebind"):
+            spec["native"] = {"orientation": mode}
+            self.assertEqual(clips.native_plan(spec)["walk"]["orientation"], mode)
+        spec["native"]["orientation"] = "unknown"
+        with self.assertRaisesRegex(ValueError, "native.orientation"):
+            clips.native_plan(spec)

@@ -43,9 +43,10 @@ def size(bind, parent):
     return float(sum(np.linalg.norm(P[i] - P[p]) for i, p in enumerate(parent) if p >= 0)) or 1.0
 
 
-def bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind):
+def bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind, *, active=None):
     """World-space geodesic angle in degrees for each shared name, ignoring scale."""
-    source = {n: rigid(m)[:3, :3] for n, m in zip(src_names, src_bind)}
+    source = {n: rigid(m)[:3, :3] for n, m in zip(src_names, src_bind)
+              if active is None or n in active}
     angles = {}
     for name, target in zip(tgt_names, tgt_bind):
         if name in source:
@@ -54,10 +55,10 @@ def bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind):
     return angles
 
 
-def guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg=35.0):
+def guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg=35.0, *, active=None):
     if not 0 <= threshold_deg <= 180:
         raise ValueError("bind threshold must be in [0, 180] degrees")
-    angles = bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind)
+    angles = bind_pose_divergence(src_names, src_bind, tgt_names, tgt_bind, active=active)
     bad = [f"{name} {a:.1f}°" for name, a in angles.items() if a > threshold_deg + 1e-6]
     if bad:
         raise ValueError(f"Absolute donor transfer exceeds {threshold_deg:g}° bind divergence "
@@ -72,11 +73,12 @@ def delta_retarget_orientations(src_bind, src_worlds, tgt_bind):
 
 
 def retarget(src_names, src_parent, src_bind, src_worlds, tgt_names, tgt_parent, tgt_bind,
-             *, orientation="rebind", threshold_deg=35.0):
+             *, orientation="rebind", threshold_deg=35.0, active=None):
     """Target worlds (frames, bones, 4, 4). 'rebind' preserves a master's authored world
-    poses across rest edits. Use 'donor' for guarded absolute transfer or 'delta' for bind-relative."""
+    poses across rest edits. Use 'donor' for guarded absolute transfer or 'delta' for bind-relative.
+    The guard covers only channels selected for keying. Retain the full hierarchy for local transforms."""
     if orientation == "donor":
-        guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg)
+        guard_donor_orientations(src_names, src_bind, tgt_names, tgt_bind, threshold_deg, active=active)
     elif orientation not in ("rebind", "delta"):
         raise ValueError("orientation must be rebind, donor or delta")
     src_bind = np.array([rigid(m) for m in src_bind])
