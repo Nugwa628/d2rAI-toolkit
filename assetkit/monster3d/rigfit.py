@@ -305,6 +305,8 @@ def measure_landmarks(V, rig, c, absent=(), joints=None, props=(), *, prop_dir="
             if not bone or not q.get("mesh"):
                 raise ValueError("bvh props require a mesh and a valid donor bone")
             chain = bone["chain"] or bone["follows"]
+            if chain is None:
+                raise ValueError("props: bone %s has no donor chain" % q["bone"])
             if q.get("chain", chain) != chain:
                 raise ValueError("prop chain does not match target bone")
             normalized.append(dict(q, chain=chain, mesh=str((Path(prop_dir) / q["mesh"]).resolve())))

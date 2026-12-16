@@ -144,3 +144,6 @@ assert report["assigned_count"] == 1 and report["split_verts"] == report["leaked
         self.assertEqual(len(rigfit.prop_bones(c, lm, joints)), 1)
         vertices = np.vstack([MESH, [1., .5, 0], [-4.5, -4.5, -4.5]])
         self.assertEqual(rigfit.regions(vertices, c, lm, joints)[-2:].tolist(), ["arm_L", "arm_R"])
+        c["bones"]["L_Wrist"].update(chain=None, follows=None)
+        with self.assertRaisesRegex(ValueError, "L_Wrist.*no donor chain"):
+            rigfit.measure_landmarks(MESH, BIPED, c, props=[prop], prop_dir=self.root)

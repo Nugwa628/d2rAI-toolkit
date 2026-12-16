@@ -53,3 +53,15 @@ class Timelines(unittest.TestCase):
         self.timeline["timelines"]["skill1"]["animationEvents"][-1]["duration"] = .1
         with self.assertRaisesRegex(ValueError, "SpawnVFX"):
             hd.check_events(*args)
+
+    def test_missing_author_report(self):
+        import tempfile
+        from unittest.mock import patch
+        try:
+            from assetkit.monster3d import author
+        except ImportError as exc:
+            self.skipTest(str(exc))
+        with tempfile.TemporaryDirectory() as stage, patch.object(author.common, "need_monster",
+                                                                  return_value={"vfx": [self.spec]}):
+            with self.assertRaisesRegex(SystemExit, "missing .*author.json.*author hd"):
+                author.cmd_check([stage, stage])

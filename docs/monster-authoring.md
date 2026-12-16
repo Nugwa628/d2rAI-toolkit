@@ -70,14 +70,19 @@ Example `refine.json` fragment. Substitute the fitted bone and aligned mesh.
 ```
 
 Supply a GLB with node transforms or an NPZ with `verts` and `faces` in Blender axes.
-An optional 4 × 4 affine `transform` applies after conversion to Blender axes.
+For a raw generator GLB supply a 4 × 4 affine `transform` into the normalized `mesh.npz`
+frame. BVH loading converts axes before applying this matrix. Include the height normalization,
+floor alignment and offset that `refine` applied to the body. Store the aligned reference outside
+`refine/`. The runner deletes `refine/part_<i>.npz` before reading props.
 Inspect each entry in `rig/gate.json` under `props`. Require a positive `assigned_count`,
 zero `split_verts` and zero `leaked_guard_verts`. These counts cover the selected and guarded
 vertices. Inspect the silhouette to catch missed parts outside the search distance.
 
 Tune both distances in mesh units. Limit the search with `max_distance` and protect nearby
 body vertices with `body_clearance`. A listed guard segment wins when its distance is at most
-the surface distance plus that clearance. Use actual rig names and paths relative to `refine.json`. Rotate the hand and elbow independently. The whole shield
+the surface distance plus that clearance. Guarded vertices deliberately lose the prop bone's
+weight even when it also skins the body. Inspect the resulting joint deformation.
+Use actual rig names and paths relative to `refine.json`. Rotate the hand and elbow independently. The whole shield
 should follow one bone at full weight while the arm and shoulder deform freely.
 
 ### 6. Project and approve the PBR textures
@@ -102,10 +107,16 @@ python -m assetkit.monster3d reapply donor megademon1 src.npz --clips walk,attac
 "$BL" -b new.blend -noaudio --python assetkit/monster3d/blender/clips_bl.py -- reapply src.npz --delta --save out.blend --actions walk,attack1
 ```
 
-Native donor transfer rejects a matched bone whose world bind rotation differs by more than
-35 degrees. The Python API is `reapply.retarget(..., orientation="donor", threshold_deg=35)`.
-Use `orientation="delta"` for divergent binds. The default `"rebind"` is for preserving an
-existing authored pose after editing its rest pose. With deltas, a source at rest should reproduce the target rest pose. Inspect shoulders, wrists and feet.
+Native plans default to `"orientation": "donor"`. The 35° world bind rotation guard covers
+matched bones selected for keying. Body transfers exclude `rig_ignore` and `native.skip`
+matches. A chain override checks only its selected chain. In Python the equivalent is
+`reapply.retarget(..., orientation="donor", threshold_deg=35, active=bone_names)`.
+
+For divergent binds set `"native": {"orientation": "delta"}` in `monster.json` for both body
+and chain transfers. A source at rest should reproduce the target rest pose. Inspect shoulders,
+wrists and feet. Reserve `"rebind"` for preserving authored world poses across rest edits.
+It bypasses the guard and is the low-level Python API default.
+
 Example `monster.json` options for a native attack and authored walk. Replace timings with
 measured values. The walk omits `from` and needs the independent per-mode sample exception
 before building the full set. A scratch transfer alone never supplies the runner's evidence.
@@ -122,8 +133,8 @@ before building the full set. A scratch transfer alone never supplies the runner
 ```
 
 - **Walk.** Sample a C1 periodic cubic Hermite curve with matching value and tangent at
-  the wrap. Solve both legs with symmetric IK half a cycle apart. Check `loop_err == 0`
-  and watch planted feet through the seam at game speed.
+  the wrap. Solve both legs with symmetric IK half a cycle apart. For the returned keys, check
+  `keys[0][1] == keys[-1][1]` (equal poses at times 0 and 1). Watch planted feet through the seam at game speed.
 - **Melee.** Use C1 non-uniform cubic Hermite interpolation with tangents scaled to each
   interval. Drive the swing from foot plant through pelvis, trunk, shoulder, elbow and wrist.
   Set `hit_frame` from `e1` (9 above). Peak the strike at contact, then follow through and recover.
@@ -172,7 +183,8 @@ reads speeds from the project tables. Put the JSON event array on a `vfx:` line.
 For a standalone spec, read `Velocity` and `Run` from the target's `monstats.txt` row. Match the HD cycle duration
 and `MoveAnimationSelectComponent.baseMoveSpeed` to the intended period at those speeds.
 For WL, `base_move_speed = velocity × target_period / duration`. Run-only walk options use
-`run` in place of `velocity`. For a shared option the run period is `target_period × velocity / run`.
+`run` in place of `velocity`. A blank or nonpositive `Run` falls back to `Velocity`.
+For a shared option the run period is `target_period × velocity / run`.
 Specify either the target period or the base speed. When both are given they must agree.
 The exporter warns when classic WL at the donor speed would cycle more than twice as
 fast as requested. Durations and periods are seconds. Check foot travel at both speeds. Keep this HD-only and leave gameplay

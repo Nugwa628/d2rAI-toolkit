@@ -794,10 +794,13 @@ def cmd_check(a):
     m = hd_walk.with_duration(common.need_monster())
     L = m.get("legacy", {})
     stage, data = Path(a[0]), Path(a[1])
+    rep = stage / "author.json"
+    if m.get("vfx") and not rep.is_file():
+        raise SystemExit(f"check: missing {rep} for VFX slot mapping. Run author hd first.")
+    report = json.loads(rep.read_text(encoding="utf-8")) if rep.is_file() else {}
     tree = dm.parse_tree(dm.Gr2File.read((stage / "overlay" / common.FOLDER / "animation" / "combined.animations").read_bytes()))
     dur = {an["Name"]: float(an["Duration"]) for an in tree["Animations"]}
-    rep = stage / "author.json"     # a clip carried in a spare slot (cmd_hd) has that slot's length
-    for slot, v in (json.loads(rep.read_text())["clips"].items() if rep.is_file() else ()):
+    for slot, v in report.get("clips", {}).items():  # a clip carried in a spare slot has that slot's length
         dur.setdefault(v["from"], dur.get(slot, -1))
     token, comp, style, wc = m["token"], L.get("comp", "tr"), L.get("style", "lit"), L.get("wclass", "hth")
     bad = []
@@ -817,7 +820,7 @@ def cmd_check(a):
     if m.get("vfx"):
         from assetkit.monster3d.vfx_wiring import check_events
         path = stage / "overlay" / common.FOLDER / "animation/combined.timelines"
-        host = json.loads(rep.read_text()).get("vfx_slots", {})
+        host = report.get("vfx_slots", {})
         check_events(unit, json.loads(path.read_text(encoding="utf-8")), m["vfx"], dur, host)
     if "hd_walk" in m:
         hd_walk.configure_walk(unit, m["hd_walk"], None, check=True)
