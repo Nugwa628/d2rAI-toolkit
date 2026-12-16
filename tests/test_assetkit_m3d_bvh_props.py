@@ -126,7 +126,10 @@ assert report["assigned_count"] == 1 and report["split_verts"] == report["leaked
         self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
 
     def test_relative_inputs_and_rig_regions(self):
-        from test_assetkit_m3d_rigfit import BIPED, MESH
+        if __package__:
+            from .test_assetkit_m3d_rigfit import BIPED, MESH
+        else:  # unittest discover tests
+            from test_assetkit_m3d_rigfit import BIPED, MESH
         c = rigfit.classify(BIPED)
         prop = dict(self.prop, mesh=self.path.name, bone="L_Wrist", max_distance=.001)
         box = {"chain": "arm_R", "box": [[-5, -5, -5], [-4, -4, -4]]}
