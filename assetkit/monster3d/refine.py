@@ -24,7 +24,8 @@ runner imports this without them.
   joints      optional {chain id: [[x, y, z], ...]}: joint points root to tip in the mesh frame (as landmarks images show
               it) for chains the fit gets wrong; used as given here and by the rig phase (rigfit.measure_landmarks)
   props       optional [{"chain": "arm_R", "box": [[x0, y0, z0], [x1, y1, z1]]}]: a held prop (a sword) whose vertices
-              follow that chain's hand bone alone
+              follow that chain's hand bone alone. For surface proximity use {"mode": "bvh", "mesh": "prop.glb",
+              "bone": "hand", "max_distance": 0.01}. See bvh_props for guards and bind-space transforms.
 
 Writes <work>/mesh.npz (verts, faces: what the rig and qa phases read), refine/body.npz (verts, faces, uv),
 refine/body_high.npz (the generated surface with the game mesh's cuts and grafted parts, before remesh and decimate: the texture phase bakes normals and AO from it), refine/part_<i>.npz (placed parts) and refine/report.json (placements and gate); all deleted first, so a failed run leaves none.
@@ -98,6 +99,7 @@ def _files(w, s) -> list:
              *([s["tris"]] if isinstance(s["tris"], str) else [])]
     for p in s.get("parts", []):
         names += [p["glb"], p["crop"]]
+    names.extend(q["mesh"] for q in s.get("props", []) if q.get("mesh"))
     return [w.dir / n for n in names]
 
 
@@ -130,7 +132,7 @@ def run(w) -> list:
             phases._author(w, "rig", w.dir / rig_f)
         rig = json.loads((w.dir / rig_f).read_text(encoding="utf-8"))
         c = rigfit.classify(rig)
-        lm = rigfit.measure_landmarks(body, rig, c, (), s.get("joints"), s.get("props", ()))
+        lm = rigfit.measure_landmarks(body, rig, c, (), s.get("joints"), s.get("props", ()), prop_dir=w.dir)
         region = mm.neck_region(lm, body)
     if s.get("parts"):
         vw = s["views"]

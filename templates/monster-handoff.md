@@ -5,7 +5,8 @@ and provenance. Toolkit main is `<commit>`. Replace every `<...>`; delete what d
 
 ## State
 
-What is finished and what the owner approved (concept approval is the only owner stop):
+What is finished and what the owner approved
+- **Texture for sprite rebuilds** — record approval date and revision.
 - **Concept:** approved on <date> (`concept.approved`); sheets in `concept/`.
 - **Mesh:** <generator, parts kept separate (head, weapon), cleanup done>.
 - **Texture and material:** <baked from the generator / projected; calibrated against <native monster>>.

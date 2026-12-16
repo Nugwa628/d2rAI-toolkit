@@ -5,6 +5,8 @@ description: Author a new Diablo II Resurrected monster from a short brief to sh
 
 # Authoring a monster from a brief
 
+[Sprite rebuilds](../../../docs/monster-authoring.md) also need owner texture approval after look review.
+
 If you received a phase or reviewer brief, do that role per [the authoring guide](../../../docs/monster-authoring.md#the-orchestrated-run).
 Otherwise delegate art and research to fresh authors. First read only [the orchestrator template](../../../templates/monster-orchestrator.md) and the
 phase-author template it links. Fill `<work>/ORCHESTRATOR.md` (`<work>` = `[monster3d] work`/`<name>`
@@ -13,7 +15,7 @@ and dispatch with the quoted brief.
 
 1. Concept: pick the donor with the donor advisor, write `brief.md`, run `gen doctor` and `author run --only spec`,
    then `gen image`. Show the design, hold, game-size
-   readability and per-mode motion intent. The orchestrator runs `author approve` on the owner's explicit yes, the only owner approval.
+   readability and per-mode motion intent. Run `author approve` only with explicit owner approval.
 2. Mesh and texture: generate the body and separate close-ups, including the weapon. Use TRELLIS.2 for free
    non-commercial mods or TripoSG as the fallback. [Repair open meshes](../../../docs/monster-authoring.md#open-mesh-repair)
    and bake the generator's PBR onto the game mesh. Fit the body and asymmetry to the brief.

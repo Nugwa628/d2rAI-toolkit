@@ -38,6 +38,11 @@ from pathlib import Path
 
 import numpy as np
 
+if __package__:
+    from . import bvh_props
+else:
+    import bvh_props
+
 SCHEMA = 1
 C_MAT = np.array([[1, 0, 0], [0, 0, -1], [0, 1, 0]], float)   # D2R (x, y, z) -> Blender (x, -z, y)
 
@@ -215,12 +220,16 @@ def _donor_frame(rig, c, i):
     return root, tip, mem
 
 
-def _global_map(rig, c, V, props=()):
+def _global_map(rig, c, V, props=(), *, blender=False):
     """Uniform scale and offset taking the donor onto the mesh: feet to the mesh floor, head extras to its top. Vertices
-    in a held prop's box (`props`, as measure_landmarks) are not the figure: a staff taller than the body is left out."""
+    on a held prop (`props`, as measure_landmarks) are not the figure: a staff taller than the body is left out."""
     V = np.asarray(V, float)
     out = np.zeros(len(V), bool)
     for q in props:
+        if bvh_props.is_mesh(q):
+            # Fitted guard segments are available only after landmark measurement.
+            out |= np.isfinite(bvh_props.distances(V, q, blender=blender))
+            continue
         lo, hi = np.asarray(q["box"], float)
         out |= ((V >= lo) & (V <= hi)).all(axis=1)
     if (~out).sum() > 8:
@@ -272,7 +281,7 @@ def _cross_section(V, r, a, Lm, f):
 MIN_LEN = 0.35     # a chain whose measured length is under this fraction of the donor's (scaled) is absent
 
 
-def measure_landmarks(V, rig, c, absent=(), joints=None, props=()):
+def measure_landmarks(V, rig, c, absent=(), joints=None, props=(), *, prop_dir=".", blender=False):
     """Per chain, its root (snapped to the middle of the mesh at the donor's place) and tip (the extremity of the mesh
     vertices nearest to the chain, found by k-means on the chain axes starting from the donor's, limbs on their own side
     of the mesh); `present` is false when the mesh has no such limb, and `reason` then says why. A chain of a role in
@@ -281,17 +290,33 @@ def measure_landmarks(V, rig, c, absent=(), joints=None, props=()):
     is dropped too, then the remaining chains are measured again without it.
     `joints` ({chain id: [[x, y, z], ...] root to tip, mesh frame}) hand-fits chains: they are used as given (present,
     no detection) and the others are measured around them. `props` ([{"chain": id, "box": [[x0, y0, z0], [x1, y1, z1]]}])
-    is held props (a sword): the vertices in the box are that chain's part and follow its end bone (`regions`)."""
+    assigns boxed vertices to the chain's end bone. Mesh entries specify mesh (relative to prop_dir), bone and
+    max_distance, with optional guard_bones and body_clearance (see bvh_props)."""
     V = np.asarray(V, float)
     joints = {k: np.asarray(v, float) for k, v in (joints or {}).items()}
     bad = [k for k in joints if k not in {ch["id"] for ch in c["chains"]} or len(joints[k]) < 2]
     if bad:
         raise ValueError("joints: %s not a donor chain with at least 2 points (chains: %s)"
                          % (", ".join(bad), ", ".join(ch["id"] for ch in c["chains"])))
+    normalized = []
+    for q in props:
+        if bvh_props.is_mesh(q):
+            bone = c["bones"].get(q.get("bone"))
+            if not bone or not q.get("mesh"):
+                raise ValueError("bvh props require a mesh and a valid donor bone")
+            chain = bone["chain"] or bone["follows"]
+            if chain is None:
+                raise ValueError("props: bone %s has no donor chain" % q["bone"])
+            if q.get("chain", chain) != chain:
+                raise ValueError("prop chain does not match target bone")
+            normalized.append(dict(q, chain=chain, mesh=str((Path(prop_dir) / q["mesh"]).resolve())))
+        else:
+            normalized.append({"chain": q.get("chain"), "box": np.asarray(q["box"], float).tolist()})
+    props = normalized
     bad = [str(q.get("chain")) for q in props if q.get("chain") not in {ch["id"] for ch in c["chains"]}]
     if bad:
         raise ValueError("props: %s not a donor chain" % ", ".join(bad))
-    gm = _global_map(rig, c, V, props)
+    gm = _global_map(rig, c, V, props, blender=blender)
     H = float(V[:, 2].max() - V[:, 2].min())
     cx = float((c["center_x"] - gm["origin"][0]) * gm["scale"] + gm["target"][0])
     chs = c["chains"]
@@ -322,7 +347,7 @@ def measure_landmarks(V, rig, c, absent=(), joints=None, props=()):
         e.pop("reason", None)
         e.pop("dropped", None)
     if props:
-        lm["props"] = [{"chain": q["chain"], "box": np.asarray(q["box"], float).tolist()} for q in props]
+        lm["props"] = props
     return lm
 
 
@@ -646,7 +671,7 @@ def _seg_dist(V, a, b):
     return np.linalg.norm(V - (a + np.outer(t, ab)), axis=1)
 
 
-def regions(V, c, lm, joints):
+def regions(V, c, lm, joints, *, matches=None):
     """Per vertex the chain whose body part it is: the nearest present limb (arm, leg, wing, tail) whose fitted bones
     lie within twice the limb's radius (its thinnest cross-section) and nearer than the trunk's,
     else the trunk (the axial chain).
@@ -674,15 +699,23 @@ def regions(V, c, lm, joints):
         win = (d < 2 * rad) & (d < best)
         out[win], best[win] = ch["id"], d[win]
     for q in lm.get("props", []):   # a held prop is its hand's part, however far from the limb
+        if bvh_props.is_mesh(q):
+            continue
         lo, hi = np.array(q["box"])
         out[((V >= lo) & (V <= hi)).all(axis=1)] = q["chain"]
+    if matches is None:
+        matches = bvh_props.match_props(V, lm.get("props", ()), joints)
+    for m in matches:
+        out[m.assigned] = m.prop["chain"]
     return out
 
 
 def prop_bones(c, lm, joints):
-    """[(vertex box, end bone)] per held prop: the chain's weighted member farthest from its root (the hand)."""
+    """[(vertex box, end bone)] per boxed prop: the chain's weighted member farthest from its root (the hand)."""
     out = []
     for q in lm.get("props", []):
+        if bvh_props.is_mesh(q):
+            continue
         ch = next(x for x in c["chains"] if x["id"] == q["chain"])
         r = np.array(joints[ch["root"]]["head"])
         end = max((n for n in ch["bones"] if c["bones"][n]["weighted"]),
@@ -691,7 +724,7 @@ def prop_bones(c, lm, joints):
     return out
 
 
-def weight_gate(V, dominant, c, lm, joints, moves=None):
+def weight_gate(V, dominant, c, lm, joints, moves=None, *, matches=None):
     """`dominant[v]` is the bone with the largest weight on vertex v (None = unweighted). Each vertex belongs to the
     body part `regions` gives it; `agree` is the share of a part's vertices whose dominant bone is a member of that
     part's chain (jaw/tongue count for the axial chain), so a shell skinned to the legs fails. `absent` lists each chain
@@ -705,7 +738,7 @@ def weight_gate(V, dominant, c, lm, joints, moves=None):
     if not ids:
         return {"unweighted": sum(d is None for d in dominant), "agree": 0.0, "chains": {}, "pass": False,
                 "error": "no donor chain was found on the mesh, nothing to weight (check the donor matches the body plan)"}
-    part = regions(V, c, lm, joints)
+    part = regions(V, c, lm, joints, matches=matches)
     own = np.array([(c["bones"][d]["chain"] or c["bones"][d]["follows"]) if d else None for d in dominant], object)
     unweighted = int(sum(d is None for d in dominant))
     per, hit = {}, 0

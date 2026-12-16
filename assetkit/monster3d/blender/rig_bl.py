@@ -15,7 +15,6 @@ not have (the spec's anatomy); those donor chains stay at rest. The work folder 
   (rest and stress pose side by side, front view), fit.blend (the fitted master with the skinned mesh in LOD0).
 Exit code 1 when the weight gate fails.
 """
-import importlib.util
 import json
 import math
 import sys
@@ -26,9 +25,31 @@ import numpy as np
 from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
-spec = importlib.util.spec_from_file_location("rigfit", Path(__file__).resolve().parents[1] / "rigfit.py")
-rigfit = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(rigfit)
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from assetkit.monster3d import bvh_props, rigfit
+
+
+def apply_mesh_props(body, matches, dominant):
+    """Replace affected rows only and verify Blender's stored weights."""
+    vs = body.data.vertices
+    affected = np.flatnonzero(np.logical_or.reduce([m.assigned | m.guarded for m in matches])).tolist()
+
+    def read_weights():
+        return {i: {body.vertex_groups[g.group].name: g.weight for g in vs[i].groups} for i in affected}
+
+    original = read_weights()
+    weights = original.copy()
+    bvh_props.assign_rigid(weights, matches)
+    for i, row in weights.items():
+        if row != original[i]:
+            for name in original[i]:
+                body.vertex_groups[name].remove([i])
+            for name, weight in row.items():
+                (body.vertex_groups.get(name) or body.vertex_groups.new(name=name)).add([i], weight, "REPLACE")
+    actual = read_weights()
+    for i, row in actual.items():
+        dominant[i] = max(row, key=row.get) if row else None
+    return [bvh_props.report(actual, m) for m in matches]
 
 
 def main():
@@ -36,7 +57,8 @@ def main():
     rig_json, mesh_npz, work = a[0], a[1], Path(a[2])
     tris = int(a[a.index("--tris") + 1]) if "--tris" in a else 0
     absent = tuple(a[a.index("--absent") + 1].split(",")) if "--absent" in a else ()
-    fit = json.loads(Path(a[a.index("--fit") + 1]).read_text(encoding="utf-8")) if "--fit" in a else {}
+    fit_path = Path(a[a.index("--fit") + 1]) if "--fit" in a else None
+    fit = json.loads(fit_path.read_text(encoding="utf-8")) if fit_path else {}
     work.mkdir(parents=True, exist_ok=True)
     rig = json.loads(Path(rig_json).read_text())
     z = np.load(mesh_npz)
@@ -78,11 +100,13 @@ def main():
         return np.array(loc + d * 0.005 * (V[:, 2].max() - V[:, 2].min()))
 
     cls = rigfit.classify(rig)
-    lm = rigfit.measure_landmarks(V, rig, cls, absent, fit.get("joints"), fit.get("props", ()))
     moves = {}
     try:
+        lm = rigfit.measure_landmarks(V, rig, cls, absent, fit.get("joints"), fit.get("props", ()),
+                                      prop_dir=fit_path.parent if fit_path else ".", blender=True)
         joints = rigfit.fit_joints(rig, cls, lm, V, snap, moves)
-    except ValueError as e:   # a fit the mesh cannot carry (no head for the jaw): fail the gate with the reason
+        matches = bvh_props.match_props(V, lm.get("props", ()), joints, blender=True)
+    except (ValueError, OSError) as e:   # a fit the mesh cannot carry (no head for the jaw): fail the gate with the reason
         (work / "gate.json").write_text(json.dumps({"pass": False, "error": str(e)}, indent=1))
         print("RIGFIT gate", json.dumps({"pass": False, "error": str(e)}))
         sys.exit(1)
@@ -139,7 +163,7 @@ def main():
     dominant = [names[max(v.groups, key=lambda g: g.weight).group] if v.groups else None for v in vs]
     # a vertex skinned to a limb but outside every limb's part (a shell over the thighs), or to the jaw or tongue but
     # outside the head below their hinge (a front shell, the skull), goes to the nearest trunk bone
-    part = rigfit.regions(V, cls, lm, joints)
+    part = rigfit.regions(V, cls, lm, joints, matches=matches)
     trunk = next(ch for ch in cls["chains"] if ch["role"] == "axial")
     tb = [n for n in trunk["bones"] if n in wb]
     mouth = rigfit.mouth_bones(cls, lm)
@@ -167,7 +191,15 @@ def main():
                 (body.vertex_groups.get(jaw) or body.vertex_groups.new(name=jaw)).add([i], 1.0, "REPLACE")
                 dominant[i] = jaw
             jaw_filled = len(front)
-    gate = rigfit.weight_gate(V, dominant, cls, lm, joints, moves)
+    # Mesh props run last. Audit actual groups after all corrections.
+    if matches:
+        reports = apply_mesh_props(body, matches, dominant)
+    gate = rigfit.weight_gate(V, dominant, cls, lm, joints, moves, matches=matches)
+    if matches:
+        gate["props"] = reports
+        if any(not r["assigned_count"] or r["split_verts"] or r["leaked_guard_verts"] for r in gate["props"]):
+            gate["pass"] = False
+            gate["error"] = (gate.get("error", "") + " Check empty, split or leaking mesh props in gate.json").strip()
     gate["jaw_filled"] = jaw_filled
     gate["trunk_filled"] = len(fix) - mouth_fix if tb else 0
     gate["mouth_filled"] = mouth_fix if tb else 0
@@ -218,4 +250,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

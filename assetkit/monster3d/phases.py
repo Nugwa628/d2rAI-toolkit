@@ -99,7 +99,12 @@ def image3d_run(w) -> list:
 # ---- rig ----------------------------------------------------------------------------------------------------------
 
 def rig_inputs(w) -> list:
-    return [w.dir / "monster.json", w.dir / "mesh.npz", *([w.dir / "refine.json"] if _fit(w) else [])]
+    inputs = [w.dir / "monster.json", w.dir / "mesh.npz"]
+    if _fit(w):
+        fit = w.dir / "refine.json"
+        inputs.append(fit)
+        inputs.extend(w.dir / q["mesh"] for q in _json(fit).get("props", []) if q.get("mesh"))
+    return inputs
 
 
 def _fit(w) -> bool:

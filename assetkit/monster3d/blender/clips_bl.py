@@ -4,7 +4,7 @@
   blender -b master.blend -noaudio --python clips_bl.py -- bind <bind.npz>
   blender -b master.blend -noaudio --python clips_bl.py -- sheet <monster.json> <out dir> [view yaw degrees] [size px]
   blender -b old.blend -noaudio --python clips_bl.py -- dump <src.npz> [--actions a,b]
-  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions a,b]
+  blender -b new.blend -noaudio --python clips_bl.py -- reapply <src.npz> --save <out.blend> [--actions a,b] [--delta]
 
 clips   makes (and saves into the master) an action per clip name in "modes" (and "aliases" values), from
         blender/clip_templates.json on the skeleton the rig fit classified (rigfit.py classification.json, schema 1).
@@ -300,7 +300,8 @@ def cmd_clips(a):
                 loop = bool(T["clips"][clips.clip_kind(T, name) or "neutral"].get("loop"))
                 d = clips.chain_donor_for_role(mc, role, name, source_clips)
                 key_chain_donor(rig, bones, offs, src, d, bpy.data.actions[name], cb, clips.clip_length(mc, name), loop,
-                                clips.calm_at(clips.calm(mc, name)[0], 0.0), clips.chain_rest_pull(mc, name))
+                                clips.calm_at(clips.calm(mc, name)[0], 0.0), clips.chain_rest_pull(mc, name),
+                                orientation=clips.native_orientation(mc))
                 record(name, role, donor, d, cb)
                 print("chains", role, name, "<-", donor, d, flush=True)
         report["native_chains"] = role_donors
@@ -480,7 +481,7 @@ def put_keys(act, pb, prop, frames, vals):
         kp.handles_recalc()                     # not fc.update(): that merges keys closer than 0.01 frame too
 
 
-def retarget(rig, bones, offs, src, name, skip=()):
+def retarget(rig, bones, offs, src, name, skip=(), *, orientation="donor"):
     """The source clip `name` keyed in this rig's terms, per source frame: {bone: (quats, locs, scales)} and the frames.
     World-space motion per bone (reapply.retarget); bones in `skip` are left out (they stay at the rig's rest)."""
     names = [b.name for b in bones]
@@ -490,7 +491,8 @@ def retarget(rig, bones, offs, src, name, skip=()):
     if name not in s_clips:
         raise SystemExit("the source has no clip %s" % name)
     fr, SW, SS = s_clips[name]
-    TW = reapply.retarget(s_names, s_parent, s_bind, SW, names, parent, bind)
+    TW = reapply.retarget(s_names, s_parent, s_bind, SW, names, parent, bind, orientation=orientation,
+                          active=set(names) - set(skip))
     LS = reapply.local_scale(s_names, SS, names) if SS is not None else np.ones((len(fr), len(names), 3))
     Q = {b.name: [] for b in bones}
     L = {b.name: [] for b in bones}
@@ -530,12 +532,16 @@ def cmd_reapply(a):
     rig.data.pose_position = "POSE"
     bones, offs = d2r_bones(rig)
     src = reapply.load_source(a[0])
+    with np.load(a[0]) as cache:
+        orientation = "donor" if "donor" in cache else "rebind"
+    if "--delta" in a:
+        orientation = "delta"
     want = a[a.index("--actions") + 1].split(",") if "--actions" in a else sorted(src[3])
     missing = [b.name for b in bones if b.name not in src[0]]
     if missing:
         print("bones the source lacks (kept at bind):", ", ".join(missing))
     for name in want:
-        fr, chans = retarget(rig, bones, offs, src, name)
+        fr, chans = retarget(rig, bones, offs, src, name, orientation=orientation)
         old = bpy.data.actions.get(name)
         if old is not None:
             bpy.data.actions.remove(old)
@@ -569,7 +575,7 @@ def key_native(rig, bones, offs, src, name, plan, skip, posture):
     """Action `name` (frames 0..100) from the donor's clip plan["from"]: retargeted, the span and contact anchor of
     clips.warp, and each bone in `posture` ({bone: w}) turned only w of the way from its rest (a donor that stoops
     keeps the monster's own carriage)."""
-    fr, chans = retarget(rig, bones, offs, src, plan["from"], skip)
+    fr, chans = retarget(rig, bones, offs, src, plan["from"], skip, orientation=plan.get("orientation", "donor"))
     fr = np.array(fr, float)
     span = plan["span"]
     if plan.get("fit"):
@@ -599,13 +605,15 @@ def key_native(rig, bones, offs, src, name, plan, skip, posture):
     return act
 
 
-def key_chain_donor(rig, bones, offs, src, dclip, act, chain_bones, length, loop, scale=1.0, pose=1.0):
+def key_chain_donor(rig, bones, offs, src, dclip, act, chain_bones, length, loop, scale=1.0, pose=1.0,
+                    *, orientation="donor"):
     """Re-key `chain_bones` of action `act` from donor clip `dclip`, retargeted: a loop plays
     whole donor cycles (the seam meets), a one-shot the donor clip no faster than clips.MAX_RATE around its middle
     (clips.fit_span). `scale` < 1 shrinks the motion about its own mean pose (an idle keeps the posture, not the
     beat). `pose` < 1 turns that mean pose part of the way back to the rest pose (clips.chain_rest_pull), the motion about it
     kept. The rest of the action is kept."""
-    fr, chans = retarget(rig, bones, offs, src, dclip, {b.name for b in bones} - set(chain_bones))
+    fr, chans = retarget(rig, bones, offs, src, dclip, {b.name for b in bones} - set(chain_bones),
+                         orientation=orientation)
     fr = np.array(fr, float)
     dur = (fr[-1] - fr[0]) / 25.0
     n = max(31, int(round(length * 25 * 2)) + 1)
