@@ -12,6 +12,12 @@ def positive(value):
     return n
 
 
+def run_speed(value, velocity):
+    """Blank and nonpositive Run entries mean the monster has no separate run speed."""
+    speed = float(value or 0)
+    return velocity if speed <= 0 else positive(speed)
+
+
 def with_duration(monster):
     """Apply the HD override without editing the shared classic specification."""
     if "hd_walk" not in monster:
@@ -27,7 +33,7 @@ def configure_walk(unit, config, classic, *, check=False):
     """Match period = clip seconds * baseMoveSpeed / movement speed."""
     duration = positive(config["duration"])
     velocity = positive(config.get("velocity", config.get("Velocity")))
-    run = positive(config.get("run", config.get("Run", velocity)))
+    run = run_speed(config.get("run", config.get("Run")), velocity)
     override = config.get("base_move_speed")
     target = config.get("target_period", config.get("period"))
     if target is None and override is None:

@@ -29,7 +29,7 @@ class Cadence(unittest.TestCase):
         self.assertEqual(spec["modes"]["WL"], dict(mode, hd_length=1))
 
     def test_bad_config(self):
-        for key, value in (("Velocity", 0), ("Run", -1), ("duration", float("nan")), ("period", 0)):
+        for key, value in (("Velocity", 0), ("Run", float("nan")), ("duration", float("nan")), ("period", 0)):
             with self.assertRaises(ValueError):
                 hd.configure_walk(self.unit, dict(self.config, **{key: value}), 1)
         with self.assertRaisesRegex(ValueError, "missing"):
@@ -69,3 +69,14 @@ class Cadence(unittest.TestCase):
             self.assertEqual(spec["modes"]["WL"]["hd_length"], 1)
             self.assertEqual(spec["vfx"], [])
             self.assertEqual(table.read_text(), rows)
+            table.write_text(rows.replace("\t12\n", "\t0\n"))
+            spec = run.build_spec(dict(name="foo", donor="dn", size="1", project=t,
+                                       hd_walk='{"duration":1,"target_period":0.9}'))
+            self.assertEqual(spec["hd_walk"]["run"], 8)
+
+    def test_missing_run_speed_uses_velocity(self):
+        for value in ("0", 0, "", None, -1):
+            with self.subTest(value=value):
+                result = hd.configure_walk(self.unit, dict(self.config, Run=value), 1)
+                self.assertEqual(self.run["baseMoveSpeed"], self.walk["baseMoveSpeed"])
+                self.assertAlmostEqual(result["shared_run_period"], .8)

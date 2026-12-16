@@ -210,7 +210,7 @@ def load_spec(brief: dict, extra_roots=()):
         from assetkit.monster3d import hd_walk
         config = json.loads(brief["hd_walk"])
         config["velocity"] = hd_walk.positive(row["Velocity"])
-        config["run"] = hd_walk.positive(row.get("Run") or row["Velocity"])
+        config["run"] = hd_walk.run_speed(row.get("Run"), config["velocity"])
         spec = hd_walk.with_duration(dict(spec, hd_walk=config))
     if "vfx" in brief:
         spec["vfx"] = json.loads(brief["vfx"])
